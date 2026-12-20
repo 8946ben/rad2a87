@@ -1,0 +1,19 @@
+--- a/src/Ext/Techno/Hooks.ReceiveDamage.cpp
++++ b/src/Ext/Techno/Hooks.ReceiveDamage.cpp
+@@ -14,7 +14,16 @@
+ {
+ 	GET(TechnoClass*, pThis, ECX);
+ 	LEA_STACK(args_ReceiveDamage*, args, 0x4);
+ 
++	// Suppress at the real damage receiver, so forced shots and area hits are
++	// protected too. Reuse the fully-absorbed-shield zero-damage path below:
++	// merely writing zero would otherwise become one at 0x7019D8.
++	if (A87::SuppressNeutralA87BuildingDamage(pThis, args->Attacker, args->Damage))
++	{
++		ReceiveDamageTemp::SkipLowDamageCheck = true;
++		return 0;
++	}
++
+ 	const auto pExt = TechnoExt::ExtMap.Find(pThis);
+ 
+ 	int nDamageLeft = *args->Damage;

@@ -1,0 +1,74 @@
+diff --git a/src/Ext/Techno/Hooks.Transport.cpp b/src/Ext/Techno/Hooks.Transport.cpp
+index 87bd46f..a18fbea 100644
+--- a/src/Ext/Techno/Hooks.Transport.cpp
++++ b/src/Ext/Techno/Hooks.Transport.cpp
+@@ -1,5 +1,6 @@
+ #include "Body.h"
+ 
++#include <BuildingClass.h>
+ #include <Ext/A87/A87Ext.h>
+ #include <Ext/Scenario/Body.h>
+ 
+@@ -95,6 +96,62 @@ DEFINE_HOOK(0x71067B, TechnoClass_EnterTransport, 0x7)
+ 	return 0;
+ }
+ 
++// A87 overflow mining factory (docs/28 5.4), entry-permission half. The fortress is already
++// at capacity, so the vanilla cargo size check refuses the 21st infantry long before it can
++// reach the convert hook above. 0x737671 is the `jne 0x73780F` taken when
++// UnitType->Passengers < PassengersClass::GetTotalSlots() + entrant Type->Size (disassembly:
++// fild/fadd at 0x737660-0x737671); falling through to 0x737677 lifts *only* that capacity
++// refusal and keeps the separate "entrant is too big for this transport" test at 0x737695.
++DEFINE_HOOK(0x737671, UnitClass_ReceiveCommand_MiningOverflowAllow, 0x6)
++{
++	enum { SkipCargoSizeCheck = 0x737677 };
++
++	GET(UnitClass* const, pThis, ESI);
++	GET(TechnoClass* const, pEntrant, EDI);
++
++	if (A87::ShouldAllowMiningOverflowEnter(pThis, pEntrant))
++		return SkipCargoSizeCheck;
++
++	return 0;
++}
++
++// A87 overflow mining factory (docs/28 5.5), building half. The destination answers
++// QueryCanEnter with AnswerNegative once its garrison is full, and 0x51A2A7 is exactly that
++// answer test (`cmp eax,1 / jne 0x51A4BF` at 0x51A2A4/0x51A2A7, feeding `SendCommand
++// QueryCanEnter` from the Phobos size-check hook at 0x51A298). Skipping it lets the 21st
++// qualifying A87N reach the commit point; everything else keeps the vanilla refusal.
++DEFINE_HOOK(0x51A2A7, InfantryClass_UpdatePosition_MiningOverflowAllow, 0x6)
++{
++	enum { SkipPermissionCheck = 0x51A2AD };
++
++	GET(InfantryClass* const, pThis, ESI);
++	GET(BuildingClass* const, pDestination, EDI);
++
++	if (A87::ShouldAllowMiningOverflowEnter(pDestination, pThis))
++		return SkipPermissionCheck;
++
++	return 0;
++}
++
++// The only place this path commits the infantry into the destination is 0x51A383
++// (`push esi` / `lea ecx,[edi+114h]` / `call 0x4733A0 PassengersClass::AddPassenger` at
++// 0x51A38A) -- the same "before the add" position the vehicle hook uses at 0x71067B.
++// Returning the function epilogue skips both the add and the FootClass::AbortMotion() call
++// at 0x4DF0D0 that follows it, which is required because a converted entrant has already
++// been limboed and freed by the time the hook returns.
++DEFINE_HOOK(0x51A383, InfantryClass_UpdatePosition_MiningOverflowCommit, 0x7)
++{
++	enum { SkipGameCode = 0x51A396 };
++
++	GET(InfantryClass* const, pThis, ESI);
++	GET(BuildingClass* const, pDestination, EDI);
++
++	if (A87::HandleMiningFactoryEnter(pDestination, pThis))
++		return SkipGameCode;
++
++	return 0;
++}
++
+ DEFINE_HOOK(0x4DE722, FootClass_LeaveTransport, 0x6)
+ {
+ 	GET(TechnoClass*, pThis, ESI);

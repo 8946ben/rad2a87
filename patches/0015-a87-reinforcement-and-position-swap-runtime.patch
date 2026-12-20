@@ -1,0 +1,198 @@
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -611,6 +611,7 @@
+ 		.Process(this->A87_GroupId)
+ 		.Process(this->A87_FormationId)
+ 		.Process(this->A87_OriginStatueId)
++		.Process(this->A87_DestructionEffectsHandled)
+ 		;
+ }
+ 
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -80,6 +80,7 @@
+ 		uint32_t A87_GroupId;
+ 		uint32_t A87_FormationId;
+ 		uint32_t A87_OriginStatueId;
++		bool A87_DestructionEffectsHandled;
+ 
+ 		ExtData(TechnoClass* OwnerObject) : Extension<TechnoClass>(OwnerObject)
+ 			, TypeExtData { nullptr }
+@@ -128,6 +129,7 @@
+ 			, A87_GroupId { A87::NoGroupId }
+ 			, A87_FormationId { A87::NoGroupId }
+ 			, A87_OriginStatueId { A87::NoGroupId }
++			, A87_DestructionEffectsHandled { false }
+ 		{ }
+ 
+ 		void OnEarlyUpdate();
+--- a/src/Ext/Techno/Hooks.cpp
++++ b/src/Ext/Techno/Hooks.cpp
+@@ -7,6 +7,7 @@
+ #include <TacticalClass.h>
+ 
+ #include <Ext/Anim/Body.h>
++#include <Ext/A87/A87Ext.h>
+ #include <Ext/BuildingType/Body.h>
+ #include <Ext/House/Body.h>
+ #include <Ext/WarheadType/Body.h>
+@@ -510,8 +511,13 @@
+ 	GET(TechnoClass*, pKiller, EDI);
+ 	GET(TechnoClass*, pVictim, ECX);
+ 
+-	if (pKiller && pVictim)
+-		TechnoExt::ObjectKilledBy(pVictim, pKiller);
++	if (pVictim)
++	{
++		if (pKiller)
++			TechnoExt::ObjectKilledBy(pVictim, pKiller);
++
++		A87::OnTechnoDestroyed(pVictim, pKiller);
++	}
+ 
+ 	return 0;
+ }
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -689,6 +689,25 @@
+ 			this->A87_MiningFactoryMaxMiners = pThis->SlavesNumber;
+ 		}
+ 	}
++
++	this->A87_SpawnOnDeathTypes.Read(exINI, pSection, "A87.SpawnOnDeath.Types");
++	this->A87_SpawnOnDeathCountsRookie.Read(exINI, pSection, "A87.SpawnOnDeath.Counts.Rookie");
++	this->A87_SpawnOnDeathCountsVeteran.Read(exINI, pSection, "A87.SpawnOnDeath.Counts.Veteran");
++	this->A87_SpawnOnDeathCountsElite.Read(exINI, pSection, "A87.SpawnOnDeath.Counts.Elite");
++	this->A87_SpawnOnDeathNeutral.Read(exINI, pSection, "A87.SpawnOnDeath.Neutral");
++	this->A87_SpawnOnDeathAggressive.Read(exINI, pSection, "A87.SpawnOnDeath.Aggressive");
++
++	this->A87_SpawnOnKillTypes.Read(exINI, pSection, "A87.SpawnOnKill.Types");
++	this->A87_SpawnOnKillCountsRookie.Read(exINI, pSection, "A87.SpawnOnKill.Counts.Rookie");
++	this->A87_SpawnOnKillCountsVeteran.Read(exINI, pSection, "A87.SpawnOnKill.Counts.Veteran");
++	this->A87_SpawnOnKillCountsElite.Read(exINI, pSection, "A87.SpawnOnKill.Counts.Elite");
++	this->A87_SpawnOnKillNeutral.Read(exINI, pSection, "A87.SpawnOnKill.Neutral");
++	this->A87_SpawnOnKillAggressive.Read(exINI, pSection, "A87.SpawnOnKill.Aggressive");
++	this->A87_SpawnOnKillVictimUnits.Read(exINI, pSection, "A87.SpawnOnKill.VictimUnits");
++	this->A87_SpawnOnKillVictimBuildings.Read(exINI, pSection, "A87.SpawnOnKill.VictimBuildings");
++	this->A87_SpawnOnKillRequireDifferentOwner.Read(exINI, pSection, "A87.SpawnOnKill.RequireDifferentOwner");
++
++	this->A87_PositionSwap.Read(exINI, pSection, "A87.PositionSwap");
+ 
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+@@ -915,6 +934,25 @@
+ 		.Process(this->A87_MiningFactoryFortressCapacity)
+ 		.Process(this->A87_MiningFactoryMaxMiners)
+ 		.Process(this->A87_MiningFactoryConvertible)
++
++		.Process(this->A87_SpawnOnDeathTypes)
++		.Process(this->A87_SpawnOnDeathCountsRookie)
++		.Process(this->A87_SpawnOnDeathCountsVeteran)
++		.Process(this->A87_SpawnOnDeathCountsElite)
++		.Process(this->A87_SpawnOnDeathNeutral)
++		.Process(this->A87_SpawnOnDeathAggressive)
++
++		.Process(this->A87_SpawnOnKillTypes)
++		.Process(this->A87_SpawnOnKillCountsRookie)
++		.Process(this->A87_SpawnOnKillCountsVeteran)
++		.Process(this->A87_SpawnOnKillCountsElite)
++		.Process(this->A87_SpawnOnKillNeutral)
++		.Process(this->A87_SpawnOnKillAggressive)
++		.Process(this->A87_SpawnOnKillVictimUnits)
++		.Process(this->A87_SpawnOnKillVictimBuildings)
++		.Process(this->A87_SpawnOnKillRequireDifferentOwner)
++
++		.Process(this->A87_PositionSwap)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -269,6 +269,28 @@
+ 		Valueable<int> A87_MiningFactoryFortressCapacity;
+ 		Valueable<int> A87_MiningFactoryMaxMiners;
+ 		Valueable<bool> A87_MiningFactoryConvertible;
++
++		// A87 reinforcement mechanics. Ranked count vectors line up with the type
++		// vector; missing entries mean zero. SpawnOnDeath is evaluated from the
++		// dying object's rank, SpawnOnKill from the killer's rank.
++		ValueableVector<TechnoTypeClass*> A87_SpawnOnDeathTypes;
++		ValueableVector<int> A87_SpawnOnDeathCountsRookie;
++		ValueableVector<int> A87_SpawnOnDeathCountsVeteran;
++		ValueableVector<int> A87_SpawnOnDeathCountsElite;
++		Valueable<bool> A87_SpawnOnDeathNeutral;
++		Valueable<bool> A87_SpawnOnDeathAggressive;
++
++		ValueableVector<TechnoTypeClass*> A87_SpawnOnKillTypes;
++		ValueableVector<int> A87_SpawnOnKillCountsRookie;
++		ValueableVector<int> A87_SpawnOnKillCountsVeteran;
++		ValueableVector<int> A87_SpawnOnKillCountsElite;
++		Valueable<bool> A87_SpawnOnKillNeutral;
++		Valueable<bool> A87_SpawnOnKillAggressive;
++		Valueable<bool> A87_SpawnOnKillVictimUnits;
++		Valueable<bool> A87_SpawnOnKillVictimBuildings;
++		Valueable<bool> A87_SpawnOnKillRequireDifferentOwner;
++
++		Valueable<bool> A87_PositionSwap;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -485,6 +507,25 @@
+ 			, A87_MiningFactoryFortressCapacity { A87::DefaultFortressCapacity }
+ 			, A87_MiningFactoryMaxMiners { A87::DefaultMaxMiners }
+ 			, A87_MiningFactoryConvertible { false }
++
++			, A87_SpawnOnDeathTypes {}
++			, A87_SpawnOnDeathCountsRookie {}
++			, A87_SpawnOnDeathCountsVeteran {}
++			, A87_SpawnOnDeathCountsElite {}
++			, A87_SpawnOnDeathNeutral { true }
++			, A87_SpawnOnDeathAggressive { true }
++
++			, A87_SpawnOnKillTypes {}
++			, A87_SpawnOnKillCountsRookie {}
++			, A87_SpawnOnKillCountsVeteran {}
++			, A87_SpawnOnKillCountsElite {}
++			, A87_SpawnOnKillNeutral { false }
++			, A87_SpawnOnKillAggressive { false }
++			, A87_SpawnOnKillVictimUnits { true }
++			, A87_SpawnOnKillVictimBuildings { true }
++			, A87_SpawnOnKillRequireDifferentOwner { true }
++
++			, A87_PositionSwap { false }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;
+--- a/src/Ext/Techno/Hooks.WeaponEffects.cpp
++++ b/src/Ext/Techno/Hooks.WeaponEffects.cpp
+@@ -6,6 +6,7 @@
+ #include <WaveClass.h>
+ 
+ #include <Ext/ParticleSystemType/Body.h>
++#include <Ext/A87/A87Ext.h>
+ #include <Ext/Techno/Body.h>
+ #include <Ext/WeaponType/Body.h>
+ #include <Utilities/Macro.h>
+@@ -248,6 +249,7 @@ DEFINE_HOOK(0x6FF43F, TechnoClass_FireAt_TargetSet, 0x6)
+ // Restore original target values and unset obstacle cell.
+ DEFINE_HOOK(0x6FF660, TechnoClass_FireAt_ObstacleCellUnset, 0x6)
+ {
++	GET(TechnoClass*, pThis, ESI);
+ 	LEA_STACK(CoordStruct*, pTargetCoords, STACK_OFFSET(0xB0, -0x28));
+ 
+ 	// Restore original target & coords
+@@ -255,6 +257,14 @@ DEFINE_HOOK(0x6FF660, TechnoClass_FireAt_ObstacleCellUnset, 0x6)
+ 	R->Base(8, FireAtTemp::pOriginalTarget);
+ 	R->EDI(FireAtTemp::pOriginalTarget);
+ 
++	// Magnetic beam weapons do not create a BulletClass, so the detonation path
++	// cannot recover their intended target. FireAt still owns both the firer and
++	// the original (pre-obstacle-substitution) target here. Run the A87 effect
++	// after the visual/damage path has completed and before the temporary target
++	// is cleared. TrySwapPositions itself rejects every non-A87 source and every
++	// illegal target, so ordinary weapons remain untouched.
++	A87::TrySwapPositions(pThis, FireAtTemp::pOriginalTarget);
++
+ 	// Reset temp values
+ 	FireAtTemp::OriginalTargetCoords = CoordStruct::Empty;
+ 	FireAtTemp::pObstacleCell = nullptr;

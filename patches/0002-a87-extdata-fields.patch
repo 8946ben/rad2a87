@@ -1,0 +1,201 @@
+diff --git a/src/Ext/BuildingType/Body.cpp b/src/Ext/BuildingType/Body.cpp
+index 958d9c1..da9d9fd 100644
+--- a/src/Ext/BuildingType/Body.cpp
++++ b/src/Ext/BuildingType/Body.cpp
+@@ -221,6 +221,18 @@ void BuildingTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 
+ 	// Art
+ 	this->ZShapePointMove_OnBuildup.Read(exArtINI, pArtSection, "ZShapePointMove.OnBuildup");
++
++	// A87 group statue
++	this->A87_GroupingEnabled.Read(exINI, pSection, "A87.Grouping.Enabled");
++	this->A87_GroupingRange.Read(exINI, pSection, "A87.Grouping.Range");
++	this->A87_GroupingCapacity.Read(exINI, pSection, "A87.Grouping.Capacity");
++	this->A87_GroupingTrigger.Read(exINI, pSection, "A87.Grouping.Trigger");
++	this->A87_GroupingHealthMode.Read(exINI, pSection, "A87.Grouping.HealthMode");
++	this->A87_GroupingSafeZone.Read(exINI, pSection, "A87.Grouping.SafeZone");
++
++	// A capacity below one would make the group-size lower bound a division by zero.
++	if (this->A87_GroupingCapacity < 1)
++		this->A87_GroupingCapacity = 1;
+ }
+ 
+ void BuildingTypeExt::ExtData::CompleteInitialization()
+@@ -283,6 +295,13 @@ void BuildingTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->Adjacent_Disallowed)
+ 		.Process(this->HasPowerUpAnim)
+ 		.Process(this->UndeploysInto_Sellable)
++
++		.Process(this->A87_GroupingEnabled)
++		.Process(this->A87_GroupingRange)
++		.Process(this->A87_GroupingCapacity)
++		.Process(this->A87_GroupingTrigger)
++		.Process(this->A87_GroupingHealthMode)
++		.Process(this->A87_GroupingSafeZone)
+ 		;
+ }
+ 
+diff --git a/src/Ext/BuildingType/Body.h b/src/Ext/BuildingType/Body.h
+index 5866f5e..02f0e84 100644
+--- a/src/Ext/BuildingType/Body.h
++++ b/src/Ext/BuildingType/Body.h
+@@ -7,6 +7,8 @@
+ #include <Utilities/Container.h>
+ #include <Utilities/TemplateDef.h>
+ 
++#include <Ext/A87/A87Ext.h>
++
+ class BuildingTypeExt
+ {
+ public:
+@@ -82,6 +84,15 @@ public:
+ 
+ 		Valueable<bool> UndeploysInto_Sellable;
+ 
++		// A87 group statue. Only buildings with A87_GroupingEnabled regroup nearby
++		// members; the remaining values describe how that regroup runs.
++		Valueable<bool> A87_GroupingEnabled;
++		Valueable<int> A87_GroupingRange;
++		Valueable<int> A87_GroupingCapacity;
++		Valueable<A87::GroupTrigger> A87_GroupingTrigger;
++		Valueable<A87::GroupHealthMode> A87_GroupingHealthMode;
++		Valueable<bool> A87_GroupingSafeZone;
++
+ 		ExtData(BuildingTypeClass* OwnerObject) : Extension<BuildingTypeClass>(OwnerObject)
+ 			, PowersUp_Owner { AffectedHouse::Owner }
+ 			, PowersUp_Buildings {}
+@@ -132,6 +143,13 @@ public:
+ 			, Adjacent_Disallowed {}
+ 			, HasPowerUpAnim {}
+ 			, UndeploysInto_Sellable { false }
++
++			, A87_GroupingEnabled { false }
++			, A87_GroupingRange { 10 }
++			, A87_GroupingCapacity { A87::DefaultGroupCapacity }
++			, A87_GroupingTrigger { A87::GroupTrigger::OnGrandOpening }
++			, A87_GroupingHealthMode { A87::GroupHealthMode::EqualRatioOnce }
++			, A87_GroupingSafeZone { true }
+ 		{ }
+ 
+ 		// Ares 0.A functions
+diff --git a/src/Ext/Techno/Body.cpp b/src/Ext/Techno/Body.cpp
+index 22acbbc..6864ddd 100644
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -607,6 +607,10 @@ void TechnoExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->TintIntensityAllies)
+ 		.Process(this->TintIntensityEnemies)
+ 		.Process(this->JumpjetStraightAscend)
++
++		.Process(this->A87_GroupId)
++		.Process(this->A87_FormationId)
++		.Process(this->A87_OriginStatueId)
+ 		;
+ }
+ 
+diff --git a/src/Ext/Techno/Body.h b/src/Ext/Techno/Body.h
+index a82acc2..d124c0c 100644
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -10,6 +10,8 @@
+ #include <New/Entity/LaserTrailClass.h>
+ #include <New/Entity/AttachEffectClass.h>
+ 
++#include <Ext/A87/A87Ext.h>
++
+ class BulletClass;
+ 
+ class TechnoExt
+@@ -73,6 +75,12 @@ public:
+ 
+ 		bool JumpjetStraightAscend; // Is set to true jumpjet units will ascend straight and do not adjust rotation or position during it.
+ 
++		// A87 small-group runtime state. Zero means "not grouped"; the ids are stable
++		// object ids so they survive save/load and stay identical on every client.
++		uint32_t A87_GroupId;
++		uint32_t A87_FormationId;
++		uint32_t A87_OriginStatueId;
++
+ 		ExtData(TechnoClass* OwnerObject) : Extension<TechnoClass>(OwnerObject)
+ 			, TypeExtData { nullptr }
+ 			, Shield {}
+@@ -117,6 +125,9 @@ public:
+ 			, TintIntensityAllies { 0 }
+ 			, TintIntensityEnemies { 0 }
+ 			, JumpjetStraightAscend { false }
++			, A87_GroupId { A87::NoGroupId }
++			, A87_FormationId { A87::NoGroupId }
++			, A87_OriginStatueId { A87::NoGroupId }
+ 		{ }
+ 
+ 		void OnEarlyUpdate();
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index 01f67de..eb4f3f4 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -645,6 +645,20 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 		this->DroppodType.reset();
+ 	}
+ 
++	// A87 small-group membership. A value outside 0 and MemberValueMin..MemberValueMax
++	// is a configuration error; such a type never joins a group.
++	this->A87_MemberValue.Read(exINI, pSection, "A87.MemberValue");
++	if (this->A87_MemberValue < A87::MemberValueMin || this->A87_MemberValue > A87::MemberValueMax)
++	{
++		if (this->A87_MemberValue != 0)
++			Debug::Log("[Developer warning] [%s] A87.MemberValue=%d is outside %d-%d, the type will not join any group.\n",
++				pSection, this->A87_MemberValue.Get(), A87::MemberValueMin, A87::MemberValueMax);
++
++		this->A87_MemberValue = 0;
++	}
++
++	this->A87_GroupCombat.Read(exINI, pSection, "A87.GroupCombat");
++
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+ }
+@@ -862,6 +876,9 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->Wake)
+ 		.Process(this->Wake_Grapple)
+ 		.Process(this->Wake_Sinking)
++
++		.Process(this->A87_MemberValue)
++		.Process(this->A87_GroupCombat)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index 4e0b983..50b08ce 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -13,6 +13,8 @@
+ #include <New/Type/DigitalDisplayTypeClass.h>
+ #include <New/Type/Affiliated/DroppodTypeClass.h>
+ 
++#include <Ext/A87/A87Ext.h>
++
+ class Matrix3D;
+ 
+ class TechnoTypeExt
+@@ -253,6 +255,11 @@ public:
+ 		std::vector<std::vector<CoordStruct>> DeployedWeaponBurstFLHs;
+ 		std::vector<std::vector<CoordStruct>> EliteDeployedWeaponBurstFLHs;
+ 
++		// A87 small-group membership. MemberValue is 0 for units that never join a
++		// group, otherwise A87::MemberValueMin..A87::MemberValueMax.
++		Valueable<int> A87_MemberValue;
++		Valueable<bool> A87_GroupCombat;
++
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+ 			, HealthBar_Hide { false }
+@@ -460,6 +467,9 @@ public:
+ 			, Wake { }
+ 			, Wake_Grapple { }
+ 			, Wake_Sinking { }
++
++			, A87_MemberValue { 0 }
++			, A87_GroupCombat { false }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

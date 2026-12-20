@@ -1,0 +1,87 @@
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index eb4f3f4..e0344b8 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -659,6 +659,37 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 
+ 	this->A87_GroupCombat.Read(exINI, pSection, "A87.GroupCombat");
+ 
++	// A87 mining factory. Only an enabled factory reads these; FortressCapacity is
++	// bounded to FortressCapacityMin..FortressCapacityMax, and MaxMiners may not drop
++	// below the type's SlavesNumber, or deploying would immediately lose the miners the
++	// vanilla slave manager keeps. Illegal values are logged and converged, never fatal.
++	this->A87_MiningFactoryEnabled.Read(exINI, pSection, "A87.MiningFactory.Enabled");
++	this->A87_MiningFactoryFortressCapacity.Read(exINI, pSection, "A87.MiningFactory.FortressCapacity");
++	this->A87_MiningFactoryMaxMiners.Read(exINI, pSection, "A87.MiningFactory.MaxMiners");
++	this->A87_MiningFactoryConvertible.Read(exINI, pSection, "A87.MiningFactory.Convertible");
++
++	if (this->A87_MiningFactoryEnabled)
++	{
++		if (this->A87_MiningFactoryFortressCapacity < A87::FortressCapacityMin || this->A87_MiningFactoryFortressCapacity > A87::FortressCapacityMax)
++		{
++			Debug::Log("[Developer warning] [%s] A87.MiningFactory.FortressCapacity=%d is outside %d-%d, clamped.\n",
++				pSection, this->A87_MiningFactoryFortressCapacity.Get(), A87::FortressCapacityMin, A87::FortressCapacityMax);
++
++			if (this->A87_MiningFactoryFortressCapacity < A87::FortressCapacityMin)
++				this->A87_MiningFactoryFortressCapacity = A87::FortressCapacityMin;
++			else
++				this->A87_MiningFactoryFortressCapacity = A87::FortressCapacityMax;
++		}
++
++		if (this->A87_MiningFactoryMaxMiners < pThis->SlavesNumber)
++		{
++			Debug::Log("[Developer warning] [%s] A87.MiningFactory.MaxMiners=%d is below SlavesNumber=%d, raised to SlavesNumber.\n",
++				pSection, this->A87_MiningFactoryMaxMiners.Get(), pThis->SlavesNumber);
++
++			this->A87_MiningFactoryMaxMiners = pThis->SlavesNumber;
++		}
++	}
++
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+ }
+@@ -879,6 +910,11 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 
+ 		.Process(this->A87_MemberValue)
+ 		.Process(this->A87_GroupCombat)
++
++		.Process(this->A87_MiningFactoryEnabled)
++		.Process(this->A87_MiningFactoryFortressCapacity)
++		.Process(this->A87_MiningFactoryMaxMiners)
++		.Process(this->A87_MiningFactoryConvertible)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index 50b08ce..8814a70 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -260,6 +260,16 @@ public:
+ 		Valueable<int> A87_MemberValue;
+ 		Valueable<bool> A87_GroupCombat;
+ 
++		// A87 mining factory (docs/28 section 5.1). Enabled marks a type as an
++		// overflow-mining factory (the A87MM vehicle and A87MMM building forms);
++		// FortressCapacity is the garrison slot count that must fill before overflow
++		// converts, MaxMiners caps managed miners, and Convertible marks infantry
++		// (A87N) that overflow may turn into A87MINER.
++		Valueable<bool> A87_MiningFactoryEnabled;
++		Valueable<int> A87_MiningFactoryFortressCapacity;
++		Valueable<int> A87_MiningFactoryMaxMiners;
++		Valueable<bool> A87_MiningFactoryConvertible;
++
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+ 			, HealthBar_Hide { false }
+@@ -470,6 +480,11 @@ public:
+ 
+ 			, A87_MemberValue { 0 }
+ 			, A87_GroupCombat { false }
++
++			, A87_MiningFactoryEnabled { false }
++			, A87_MiningFactoryFortressCapacity { A87::DefaultFortressCapacity }
++			, A87_MiningFactoryMaxMiners { A87::DefaultMaxMiners }
++			, A87_MiningFactoryConvertible { false }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

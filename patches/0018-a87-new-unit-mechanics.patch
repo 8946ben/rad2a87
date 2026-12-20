@@ -1,0 +1,365 @@
+--- a/src/Ext/Building/Body.cpp
++++ b/src/Ext/Building/Body.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include <BitFont.h>
+ 
++#include <Ext/A87/A87Mechanics.h>
++
+ #include <Utilities/EnumFunctions.h>
+ 
+ BuildingExt::ExtContainer BuildingExt::ExtMap;
+@@ -578,6 +580,10 @@
+ 	reinterpret_cast<void(__thiscall*)(BuildingClass*, HouseClass*)>(0x4571E0)(pThis, pInfiltratorHouse);
+ 
+ 	BuildingExt::ExtMap.Find(pThis)->HandleInfiltrate(pInfiltratorHouse, oldBalance);
++
++	// A87 spy unlock (docs/update_a87_1010 row 7): infiltrating an enemy infantry
++	// factory grants the infiltrator's house its reserved infantry types.
++	A87::OnBuildingInfiltrated(pThis, pInfiltratorHouse);
+ }
+ 
+ DEFINE_FUNCTION_JUMP(CALL, 0x51A00B, BuildingClass_InfiltratedBy_Wrapper);
+--- a/src/Ext/BuildingType/Hooks.Upgrade.cpp
++++ b/src/Ext/BuildingType/Hooks.Upgrade.cpp
+@@ -7,6 +7,7 @@
+ #include <Ext/TechnoType/Body.h>
+ #include <FactoryClass.h>
+ #include <Ext/House/Body.h>
++#include <Ext/A87/A87Mechanics.h>
+ 
+ bool BuildingTypeExt::CanUpgrade(BuildingClass* pBuilding, BuildingTypeClass* pUpgradeType, HouseClass* pUpgradeOwner)
+ {
+@@ -96,6 +97,18 @@
+ 	GET_STACK(bool const, includeInProduction, 0xC);
+ 	GET(CanBuildResult const, resultOfAres, EAX);
+ 
++	// A87 spy unlock (docs/update_a87_1010 row 7): a type carrying
++	// A87.SpyUnlock.Required is held back for a house that has not infiltrated an
++	// enemy infantry factory yet, no matter what Ares decided. Placed before every
++	// other adjustment so a locked type can never slip through on an upgrade or
++	// build-limit path.
++	if (A87::IsSpyUnlockRequired(pItem)
++		&& !A87::IsHouseUnlocked(pThis, pItem))
++	{
++		R->EAX(CanBuildResult::Unbuildable);
++		return 0;
++	}
++
+ 	if (auto const pBuilding = abstract_cast<BuildingTypeClass const* const>(pItem))
+ 	{
+ 		if (auto pBuildingExt = BuildingTypeExt::ExtMap.Find(pBuilding))
+--- a/Phobos.vcxproj
++++ b/Phobos.vcxproj
+@@ -190,6 +190,7 @@
+     <ClCompile Include="src\Ext\A87\A87Mining.cpp" />
+     <ClCompile Include="src\Ext\A87\A87Reinforcements.cpp" />
+     <ClCompile Include="src\Ext\A87\A87MapOverrides.cpp" />
++    <ClCompile Include="src\Ext\A87\A87Mechanics.cpp" />
+   </ItemGroup>
+   <ItemGroup>
+     <ClInclude Include="src\Ext\Cell\Body.h" />
+@@ -289,6 +290,7 @@
+     <ClInclude Include="src\Ext\A87\A87Grouping.h" />
+     <ClInclude Include="src\Ext\A87\A87Mining.h" />
+     <ClInclude Include="src\Ext\A87\A87Reinforcements.h" />
++    <ClInclude Include="src\Ext\A87\A87Mechanics.h" />
+   </ItemGroup>
+   <ItemGroup>
+     <ResourceCompile Include="src\version.rc" />
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -25,6 +25,7 @@
+ {
+ 	A87::ValidateMember(this->OwnerObject());
+ 	A87::MiningFactoryTick(this->OwnerObject());
++	A87::DeployHealTick(this->OwnerObject());
+ #ifndef IS_RELEASE_VER
+ 	A87::Fc06HarnessTick();
+ #endif
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -11,6 +11,7 @@
+ #include <New/Entity/AttachEffectClass.h>
+ 
+ #include <Ext/A87/A87Ext.h>
++#include <Ext/A87/A87Mechanics.h>
+ 
+ class BulletClass;
+ 
+--- a/src/Ext/Techno/Hooks.TargetEvaluation.cpp
++++ b/src/Ext/Techno/Hooks.TargetEvaluation.cpp
+@@ -74,6 +74,15 @@
+ 	if (A87::IsGroupCombatUnit(pThis) && pThis->Owner && pThis->Owner->IsAlliedWith(pObject))
+ 		return DisallowedObject;
+ 
++	// A87 neutral immunity (docs/update_a87_1010 row 8): a neutral A87 card must not
++	// even consider a carrier that declares itself immune to it, so it keeps hunting
++	// real enemies instead of parking next to one it can never hurt.
++	if (auto const pTarget = abstract_cast<TechnoClass*>(pObject))
++	{
++		if (A87::IsNeutralImmuneTarget(pThis, pTarget))
++			return DisallowedObject;
++	}
++
+ 	return AllowedObject;
+ }
+ 
+@@ -288,13 +297,26 @@
+ 	return !A87::IsValidCrossGroupTarget(pThis, abstract_cast<TechnoClass*>(pObj));
+ }
+ 
++// A87 neutral immunity (docs/update_a87_1010 row 8), manual-order half. The
++// acquisition hook above only covers auto-targeting; an explicit attack order has to
++// be refused here or a player could still force the very shot the design forbids.
++static bool A87_DenyManualNeutralImmuneFire(TechnoClass* pThis, ObjectClass* pObj)
++{
++	if (!pThis || !pObj)
++		return false;
++
++	return A87::IsNeutralImmuneTarget(pThis, abstract_cast<TechnoClass*>(pObj));
++}
++
+ FireError __fastcall UnitClass__GetFireError_Wrapper(UnitClass* pThis, void* _, ObjectClass* pObj, int nWeaponIndex, bool ignoreRange)
+ {
+ 	AresScheme::Prefix(pThis, pObj, nWeaponIndex, false);
+ 	auto const result = pThis->UnitClass::GetFireError(pObj, nWeaponIndex, ignoreRange);
+ 	AresScheme::Suffix();
+ 
+-	if (result == FireError::OK && A87_DenyManualFriendlyFire(pThis, pObj))
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++
++	if (result == FireError::OK && denied)
+ 		return FireError::ILLEGAL;
+ 
+ 	return result;
+@@ -307,7 +329,9 @@
+ 	auto const result = pThis->InfantryClass::GetFireError(pObj, nWeaponIndex, ignoreRange);
+ 	AresScheme::Suffix();
+ 
+-	if (result == FireError::OK && A87_DenyManualFriendlyFire(pThis, pObj))
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++
++	if (result == FireError::OK && denied)
+ 		return FireError::ILLEGAL;
+ 
+ 	return result;
+@@ -320,7 +344,9 @@
+ 	auto const result = pThis->UnitClass::MouseOverObject(pObj, ignoreForce);
+ 	AresScheme::Suffix();
+ 
+-	if (result == Action::Attack && A87_DenyManualFriendlyFire(pThis, pObj))
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++
++	if (result == Action::Attack && denied)
+ 		return Action::Move;
+ 
+ 	return result;
+@@ -333,7 +359,9 @@
+ 	auto const result = pThis->InfantryClass::MouseOverObject(pObj, ignoreForce);
+ 	AresScheme::Suffix();
+ 
+-	if (result == Action::Attack && A87_DenyManualFriendlyFire(pThis, pObj))
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++
++	if (result == Action::Attack && denied)
+ 		return Action::Move;
+ 
+ 	return result;
+--- a/src/Ext/Techno/Hooks.WeaponEffects.cpp
++++ b/src/Ext/Techno/Hooks.WeaponEffects.cpp
+@@ -265,6 +265,11 @@
+ 	// illegal target, so ordinary weapons remain untouched.
+ 	A87::TrySwapPositions(pThis, FireAtTemp::pOriginalTarget);
+ 
++	// A87 convert-on-fire (docs/update_a87_1010 row 6). Same reasoning as the swap
++	// above: this point is past the damage path but still owns the real target, and
++	// TryConvertOnFire rejects every source without A87.ConvertOnFire.Enabled.
++	A87::TryConvertOnFire(pThis, FireAtTemp::pOriginalTarget);
++
+ 	// Reset temp values
+ 	FireAtTemp::OriginalTargetCoords = CoordStruct::Empty;
+ 	FireAtTemp::pObstacleCell = nullptr;
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -709,6 +709,56 @@
+ 
+ 	this->A87_PositionSwap.Read(exINI, pSection, "A87.PositionSwap");
+ 
++	this->A87_DeployHealEnabled.Read(exINI, pSection, "A87.DeployHeal.Enabled");
++	this->A87_DeployHealTypes.Read(exINI, pSection, "A87.DeployHeal.Types");
++	this->A87_DeployHealAmountRookie.Read(exINI, pSection, "A87.DeployHeal.Amount.Rookie");
++	this->A87_DeployHealAmountVeteran.Read(exINI, pSection, "A87.DeployHeal.Amount.Veteran");
++	this->A87_DeployHealAmountElite.Read(exINI, pSection, "A87.DeployHeal.Amount.Elite");
++	this->A87_DeployHealRange.Read(exINI, pSection, "A87.DeployHeal.Range");
++	this->A87_DeployHealInterval.Read(exINI, pSection, "A87.DeployHeal.Interval");
++	this->A87_DeployHealRequireDeployed.Read(exINI, pSection, "A87.DeployHeal.RequireDeployed");
++	this->A87_DeployHealAffectAllies.Read(exINI, pSection, "A87.DeployHeal.AffectAllies");
++
++	if (this->A87_DeployHealEnabled)
++	{
++		// A one-frame interval would heal on every single tick and a zero-length
++		// range would never reach anyone; both are configuration errors that must
++		// converge instead of silently doing nothing.
++		if (this->A87_DeployHealInterval < 1)
++		{
++			Debug::Log("[Developer warning] [%s] A87.DeployHeal.Interval=%d is below 1, raised to %d.\n",
++				pSection, this->A87_DeployHealInterval.Get(), A87::DefaultDeployHealInterval);
++
++			this->A87_DeployHealInterval = A87::DefaultDeployHealInterval;
++		}
++
++		if (this->A87_DeployHealRange < 1)
++		{
++			Debug::Log("[Developer warning] [%s] A87.DeployHeal.Range=%d is below 1, raised to %d.\n",
++				pSection, this->A87_DeployHealRange.Get(), A87::DefaultDeployHealRange);
++
++			this->A87_DeployHealRange = A87::DefaultDeployHealRange;
++		}
++	}
++
++	this->A87_ConvertOnFireEnabled.Read(exINI, pSection, "A87.ConvertOnFire.Enabled");
++	this->A87_ConvertOnFireTypes.Read(exINI, pSection, "A87.ConvertOnFire.Types");
++	this->A87_ConvertOnFireVictimTypes.Read(exINI, pSection, "A87.ConvertOnFire.VictimTypes");
++	this->A87_ConvertOnFireRequireDifferentOwner.Read(exINI, pSection, "A87.ConvertOnFire.RequireDifferentOwner");
++	this->A87_ConvertOnFireRequireInfantryVictim.Read(exINI, pSection, "A87.ConvertOnFire.RequireInfantryVictim");
++
++	this->A87_SpyUnlockSource.Read(exINI, pSection, "A87.SpyUnlock.Source");
++	this->A87_SpyUnlockTypes.Read(exINI, pSection, "A87.SpyUnlock.Types");
++	this->A87_SpyUnlockRequired.Read(exINI, pSection, "A87.SpyUnlock.Required");
++
++	this->A87_NeutralImmune.Read(exINI, pSection, "A87.NeutralImmune");
++	this->A87_NeutralImmuneAttackerTypes.Read(exINI, pSection, "A87.NeutralImmune.AttackerTypes");
++
++	this->A87_SpawnOnKillVictimInfantry.Read(exINI, pSection, "A87.SpawnOnKill.VictimInfantry");
++	this->A87_SpawnOnKillInfantryCountsRookie.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Rookie");
++	this->A87_SpawnOnKillInfantryCountsVeteran.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Veteran");
++	this->A87_SpawnOnKillInfantryCountsElite.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Elite");
++
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+ }
+@@ -953,6 +1003,34 @@
+ 		.Process(this->A87_SpawnOnKillRequireDifferentOwner)
+ 
+ 		.Process(this->A87_PositionSwap)
++
++		.Process(this->A87_DeployHealEnabled)
++		.Process(this->A87_DeployHealTypes)
++		.Process(this->A87_DeployHealAmountRookie)
++		.Process(this->A87_DeployHealAmountVeteran)
++		.Process(this->A87_DeployHealAmountElite)
++		.Process(this->A87_DeployHealRange)
++		.Process(this->A87_DeployHealInterval)
++		.Process(this->A87_DeployHealRequireDeployed)
++		.Process(this->A87_DeployHealAffectAllies)
++
++		.Process(this->A87_ConvertOnFireEnabled)
++		.Process(this->A87_ConvertOnFireTypes)
++		.Process(this->A87_ConvertOnFireVictimTypes)
++		.Process(this->A87_ConvertOnFireRequireDifferentOwner)
++		.Process(this->A87_ConvertOnFireRequireInfantryVictim)
++
++		.Process(this->A87_SpyUnlockSource)
++		.Process(this->A87_SpyUnlockTypes)
++		.Process(this->A87_SpyUnlockRequired)
++
++		.Process(this->A87_NeutralImmune)
++		.Process(this->A87_NeutralImmuneAttackerTypes)
++
++		.Process(this->A87_SpawnOnKillVictimInfantry)
++		.Process(this->A87_SpawnOnKillInfantryCountsRookie)
++		.Process(this->A87_SpawnOnKillInfantryCountsVeteran)
++		.Process(this->A87_SpawnOnKillInfantryCountsElite)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -292,6 +292,51 @@
+ 
+ 		Valueable<bool> A87_PositionSwap;
+ 
++		// A87 deploy-heal aura (docs/update_a87_1010 row 5, the A87 broadcaster).
++		// A deployed source heals every nearby healable type instead of firing the
++		// vanilla radiation deploy weapon. Amount is per tick, chosen by the
++		// healer's own rank; Range is in cells and Interval in frames.
++		Valueable<bool> A87_DeployHealEnabled;
++		ValueableVector<TechnoTypeClass*> A87_DeployHealTypes;
++		Valueable<int> A87_DeployHealAmountRookie;
++		Valueable<int> A87_DeployHealAmountVeteran;
++		Valueable<int> A87_DeployHealAmountElite;
++		Valueable<int> A87_DeployHealRange;
++		Valueable<int> A87_DeployHealInterval;
++		Valueable<bool> A87_DeployHealRequireDeployed;
++		Valueable<bool> A87_DeployHealAffectAllies;
++
++		// A87 convert-on-fire (docs/update_a87_1010 row 6, the A87 sniper). After a
++		// shot at an eligible victim resolves, the victim is replaced by a random
++		// type from ConvertOnFireTypes owned by the firer.
++		Valueable<bool> A87_ConvertOnFireEnabled;
++		ValueableVector<TechnoTypeClass*> A87_ConvertOnFireTypes;
++		ValueableVector<TechnoTypeClass*> A87_ConvertOnFireVictimTypes;
++		Valueable<bool> A87_ConvertOnFireRequireDifferentOwner;
++		Valueable<bool> A87_ConvertOnFireRequireInfantryVictim;
++
++		// A87 spy unlock (docs/update_a87_1010 row 7, the A87 spy). Source marks an
++		// infantry that grants SpyUnlockTypes to its own house when it infiltrates
++		// an enemy infantry factory; Required marks a type that stays unbuildable
++		// until its house has been granted it.
++		Valueable<bool> A87_SpyUnlockSource;
++		ValueableVector<TechnoTypeClass*> A87_SpyUnlockTypes;
++		Valueable<bool> A87_SpyUnlockRequired;
++
++		// A87 neutral immunity (docs/update_a87_1010 row 8, the A87 ivan). A carrier
++		// may not be attacked by neutral objects whose type is listed in
++		// A87_NeutralImmuneAttackerTypes.
++		Valueable<bool> A87_NeutralImmune;
++		ValueableVector<TechnoTypeClass*> A87_NeutralImmuneAttackerTypes;
++
++		// A87 per-victim-kind kill spawn counts (docs/update_a87_1010 row 9, the A87
++		// tanya). When VictimInfantry is on and the victim is infantry, the
++		// InfantryCounts vectors replace the ordinary Counts vectors.
++		Valueable<bool> A87_SpawnOnKillVictimInfantry;
++		ValueableVector<int> A87_SpawnOnKillInfantryCountsRookie;
++		ValueableVector<int> A87_SpawnOnKillInfantryCountsVeteran;
++		ValueableVector<int> A87_SpawnOnKillInfantryCountsElite;
++
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+ 			, HealthBar_Hide { false }
+@@ -526,6 +571,34 @@
+ 			, A87_SpawnOnKillRequireDifferentOwner { true }
+ 
+ 			, A87_PositionSwap { false }
++
++			, A87_DeployHealEnabled { false }
++			, A87_DeployHealTypes {}
++			, A87_DeployHealAmountRookie { 0 }
++			, A87_DeployHealAmountVeteran { 0 }
++			, A87_DeployHealAmountElite { 0 }
++			, A87_DeployHealRange { A87::DefaultDeployHealRange }
++			, A87_DeployHealInterval { A87::DefaultDeployHealInterval }
++			, A87_DeployHealRequireDeployed { true }
++			, A87_DeployHealAffectAllies { false }
++
++			, A87_ConvertOnFireEnabled { false }
++			, A87_ConvertOnFireTypes {}
++			, A87_ConvertOnFireVictimTypes {}
++			, A87_ConvertOnFireRequireDifferentOwner { true }
++			, A87_ConvertOnFireRequireInfantryVictim { true }
++
++			, A87_SpyUnlockSource { false }
++			, A87_SpyUnlockTypes {}
++			, A87_SpyUnlockRequired { false }
++
++			, A87_NeutralImmune { false }
++			, A87_NeutralImmuneAttackerTypes {}
++
++			, A87_SpawnOnKillVictimInfantry { false }
++			, A87_SpawnOnKillInfantryCountsRookie {}
++			, A87_SpawnOnKillInfantryCountsVeteran {}
++			, A87_SpawnOnKillInfantryCountsElite {}
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

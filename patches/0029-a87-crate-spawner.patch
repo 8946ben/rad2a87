@@ -1,0 +1,91 @@
+# A87 0.8.46 (docs/sync-update 7.5 item 32, player): the cartoonist's crate
+# spawner. Four TechnoTypeExt fields + INI read + clamp + serialization, and
+# one call point in the shared OnEarlyUpdate block. Zero new hooks.
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -31,6 +31,7 @@
+ 	A87::AdminConvertTick(this->OwnerObject());
+ 	A87::ResonanceTick(this->OwnerObject());
+ 	A87::StatueHealthShareTick(this->OwnerObject());
++	A87::CrateSpawnerTick(this->OwnerObject());
+ #ifndef IS_RELEASE_VER
+ 	A87::Fc06HarnessTick();
+ #endif
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -389,6 +389,13 @@
+ 		Valueable<int> A87_AdminOnBuildRange;
+ 		Valueable<int> A87_AdminOnBuildDelay;
+ 		ValueableVector<TechnoTypeClass*> A87_AdminOnBuildTypes;
++		// docs/sync-update 7.5 item 32 (player, 0.8.46): the cartoonist drops one crate
++		// inside its range every Interval frames. Kind is the engine's Powerup enum
++		// (0 = Money); Range is the spawn square around the building in cells.
++		Valueable<bool> A87_CrateSpawnerEnabled;
++		Valueable<int> A87_CrateSpawnerInterval;
++		Valueable<int> A87_CrateSpawnerRange;
++		Valueable<int> A87_CrateSpawnerKind;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -677,6 +684,10 @@
+ 			, A87_AdminOnBuildRange { 0 }
+ 			, A87_AdminOnBuildDelay { A87::DefaultAdminOnBuildDelay }
+ 			, A87_AdminOnBuildTypes {}
++			, A87_CrateSpawnerEnabled { false }
++			, A87_CrateSpawnerInterval { A87::DefaultCrateSpawnerInterval }
++			, A87_CrateSpawnerRange { A87::DefaultCrateSpawnerRange }
++			, A87_CrateSpawnerKind { A87::DefaultCrateSpawnerKind }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -806,6 +806,10 @@
+ 	this->A87_AdminOnBuildRange.Read(exINI, pSection, "A87.AdminOnBuild.Range");
+ 	this->A87_AdminOnBuildDelay.Read(exINI, pSection, "A87.AdminOnBuild.Delay");
+ 	this->A87_AdminOnBuildTypes.Read(exINI, pSection, "A87.AdminOnBuild.Types");
++	this->A87_CrateSpawnerEnabled.Read(exINI, pSection, "A87.CrateSpawner.Enabled");
++	this->A87_CrateSpawnerInterval.Read(exINI, pSection, "A87.CrateSpawner.Interval");
++	this->A87_CrateSpawnerRange.Read(exINI, pSection, "A87.CrateSpawner.Range");
++	this->A87_CrateSpawnerKind.Read(exINI, pSection, "A87.CrateSpawner.Kind");
+ 
+ 	if (this->A87_NeutralLureEnabled && this->A87_NeutralLureInterval < 1)
+ 	{
+@@ -834,6 +838,26 @@
+ 			pSection, this->A87_AdminOnBuildDelay.Get(), A87::DefaultAdminOnBuildDelay);
+ 
+ 		this->A87_AdminOnBuildDelay = A87::DefaultAdminOnBuildDelay;
++	}
++
++	if (this->A87_CrateSpawnerEnabled && this->A87_CrateSpawnerInterval < 1)
++	{
++		// A zero interval would drop a crate every frame, one per tick.
++		Debug::Log("[Developer warning] [%s] A87.CrateSpawner.Interval=%d is below 1, raised to %d.\n",
++			pSection, this->A87_CrateSpawnerInterval.Get(), A87::DefaultCrateSpawnerInterval);
++
++		this->A87_CrateSpawnerInterval = A87::DefaultCrateSpawnerInterval;
++	}
++
++	if (this->A87_CrateSpawnerEnabled
++		&& (this->A87_CrateSpawnerKind.Get() < 0 || this->A87_CrateSpawnerKind.Get() > 18))
++	{
++		// The engine's Powerup enum spans 0 (Money) through 18 (Pod); anything else
++		// hands the crate code an undefined flavour.
++		Debug::Log("[Developer warning] [%s] A87.CrateSpawner.Kind=%d is outside the Powerup enum, reset to %d.\n",
++			pSection, this->A87_CrateSpawnerKind.Get(), A87::DefaultCrateSpawnerKind);
++
++		this->A87_CrateSpawnerKind = A87::DefaultCrateSpawnerKind;
+ 	}
+ 
+ 	if (this->A87_ResonanceEnabled && this->A87_ResonanceInterval < 1)
+@@ -1141,6 +1165,10 @@
+ 		.Process(this->A87_AdminOnBuildRange)
+ 		.Process(this->A87_AdminOnBuildDelay)
+ 		.Process(this->A87_AdminOnBuildTypes)
++		.Process(this->A87_CrateSpawnerEnabled)
++		.Process(this->A87_CrateSpawnerInterval)
++		.Process(this->A87_CrateSpawnerRange)
++		.Process(this->A87_CrateSpawnerKind)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)

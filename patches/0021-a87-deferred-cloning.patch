@@ -1,0 +1,151 @@
+diff --git a/src/Ext/House/Hooks.UnitFromFactory.cpp b/src/Ext/House/Hooks.UnitFromFactory.cpp
+index e741e8b..fd470a9 100644
+--- a/src/Ext/House/Hooks.UnitFromFactory.cpp
++++ b/src/Ext/House/Hooks.UnitFromFactory.cpp
+@@ -1,5 +1,6 @@
+ #include <FactoryClass.h>
+ 
++#include <Ext/A87/A87Ext.h>
+ #include <Ext/Techno/Body.h>
+ #include <Ext/TechnoType/Body.h>
+ #include <Utilities/EnumFunctions.h>
+@@ -28,6 +29,12 @@ DEFINE_HOOK(0x4FB64B, HouseClass_UnitFromFactory_VoiceCreated, 0x5)
+ 			VocClass::PlayAt(pThisTechnoType->VoiceCreated, pThisTechno->Location);
+ 	}
+ 
++	// A87 deferred cloning (docs/sync-update 7.3): this is the generic "a factory
++	// product has been delivered" point, so it is where the production centre picks
++	// its infantry copy up instead of letting a clone appear. Units created by A87's
++	// own spawn paths never come through here, so a pay-out cannot feed itself.
++	A87::OnUnitProduced(pThisTechno);
++
+ 	pThisFactory->CompletedProduction();
+ 	return 0x4FB650;
+ }
+diff --git a/src/Ext/House/Hooks.cpp b/src/Ext/House/Hooks.cpp
+index 5414f36..5a794f3 100644
+--- a/src/Ext/House/Hooks.cpp
++++ b/src/Ext/House/Hooks.cpp
+@@ -1,6 +1,7 @@
+ #include "Body.h"
+ 
+ #include <Ext/Aircraft/Body.h>
++#include <Ext/A87/A87Ext.h>
+ #include <Ext/Scenario/Body.h>
+ #include "Ext/Techno/Body.h"
+ #include "Ext/Building/Body.h"
+@@ -147,6 +148,14 @@ void __fastcall TechnoClass_UnInit_Wrapper(TechnoClass* pThis)
+ 			HouseExt::ExtMap.Find(pThis->Owner)->RemoveFromLimboTracking(pType);
+ 	}
+ 
++	// A87 deferred cloning (docs/sync-update 7.3): this vtable/call entry is the one
++	// point every building removal goes through, so it is where a sold production
++	// centre pays out its buffer. A destroyed centre already paid out from the
++	// destruction hook, which leaves the buffer empty and this call a no-op. The
++	// pay-out runs before ObjectClass::UnInit, while the building is still whole.
++	if (pThis->WhatAmI() == AbstractType::Building)
++		A87::ReleaseDeferredClones(pThis);
++
+ 	LimboTrackingTemp::IsBeingDeleted = true;
+ 	pThis->ObjectClass::UnInit();
+ 	LimboTrackingTemp::IsBeingDeleted = false;
+diff --git a/src/Ext/Techno/Body.cpp b/src/Ext/Techno/Body.cpp
+index 932645e..61ef67d 100644
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -613,6 +613,7 @@ void TechnoExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_OriginStatueId)
+ 		.Process(this->A87_DestructionEffectsHandled)
+ 		.Process(this->A87_HitSpawnCounter)
++		.Process(this->A87_DeferredClones)
+ 		;
+ }
+ 
+diff --git a/src/Ext/Techno/Body.h b/src/Ext/Techno/Body.h
+index f10e5e9..bd4baba 100644
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -86,6 +86,11 @@ public:
+ 		// last card, surviving save/load so a reloaded prototype does not restart its
+ 		// count. Only types with A87.HitSpawn.Enabled ever leave zero.
+ 		int A87_HitSpawnCounter;
++		// A87 deferred-cloning buffer (docs/sync-update section 7.3). One entry per
++		// infantry copy the production centre is holding, in production order; only
++		// buildings whose type carries A87.DeferredCloning.Enabled ever fill it, and
++		// it rides the savegame stream so a reloaded buffer still pays out.
++		ValueableVector<TechnoTypeClass*> A87_DeferredClones;
+ 
+ 		ExtData(TechnoClass* OwnerObject) : Extension<TechnoClass>(OwnerObject)
+ 			, TypeExtData { nullptr }
+@@ -136,6 +141,7 @@ public:
+ 			, A87_OriginStatueId { A87::NoGroupId }
+ 			, A87_DestructionEffectsHandled { false }
+ 			, A87_HitSpawnCounter { 0 }
++			, A87_DeferredClones {}
+ 		{ }
+ 
+ 		void OnEarlyUpdate();
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index 3ee1dc7..9bcf971 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -768,6 +768,21 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 	this->A87_HitSpawnAggressive.Read(exINI, pSection, "A87.HitSpawn.Aggressive");
+ 	this->A87_HitSpawnRequireDifferentOwner.Read(exINI, pSection, "A87.HitSpawn.RequireDifferentOwner");
+ 
++	this->A87_DeferredCloningEnabled.Read(exINI, pSection, "A87.DeferredCloning.Enabled");
++	this->A87_DeferredCloningRank.Read(exINI, pSection, "A87.DeferredCloning.Rank");
++	this->A87_DeferredCloningNeutral.Read(exINI, pSection, "A87.DeferredCloning.Neutral");
++
++	if (this->A87_DeferredCloningEnabled
++		&& (this->A87_DeferredCloningRank < 0 || this->A87_DeferredCloningRank > 2))
++	{
++		// Only the engine's three levels exist; anything else would be read as an
++		// arbitrary Reinforcements::RankTier value, so clamp to rookie..elite.
++		Debug::Log("[Developer warning] [%s] A87.DeferredCloning.Rank=%d is outside 0..2, clamped to %d.\n",
++			pSection, this->A87_DeferredCloningRank.Get(), A87::DefaultDeferredCloneRank);
++
++		this->A87_DeferredCloningRank = A87::DefaultDeferredCloneRank;
++	}
++
+ 	if (this->A87_HitSpawnEnabled && this->A87_HitSpawnThreshold < 1)
+ 	{
+ 		// A threshold below 1 would hand out a card on the very first hit, which is
+@@ -1059,6 +1074,9 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_HitSpawnNeutral)
+ 		.Process(this->A87_HitSpawnAggressive)
+ 		.Process(this->A87_HitSpawnRequireDifferentOwner)
++		.Process(this->A87_DeferredCloningEnabled)
++		.Process(this->A87_DeferredCloningRank)
++		.Process(this->A87_DeferredCloningNeutral)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index f16914e..58b06e5 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -350,6 +350,13 @@ public:
+ 		Valueable<bool> A87_HitSpawnNeutral;
+ 		Valueable<bool> A87_HitSpawnAggressive;
+ 		Valueable<bool> A87_HitSpawnRequireDifferentOwner;
++		// docs/sync-update 7.3: the production centre keeps the infantry copy the
++		// vanilla cloning vat would hand over immediately, and releases the whole
++		// buffer when the building is destroyed or sold. Rank is an engine level
++		// (0 rookie, 1 veteran, 2 elite); Neutral decides the released units' house.
++		Valueable<bool> A87_DeferredCloningEnabled;
++		Valueable<int> A87_DeferredCloningRank;
++		Valueable<bool> A87_DeferredCloningNeutral;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -622,6 +629,9 @@ public:
+ 			, A87_HitSpawnNeutral { false }
+ 			, A87_HitSpawnAggressive { false }
+ 			, A87_HitSpawnRequireDifferentOwner { true }
++			, A87_DeferredCloningEnabled { false }
++			, A87_DeferredCloningRank { A87::DefaultDeferredCloneRank }
++			, A87_DeferredCloningNeutral { true }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

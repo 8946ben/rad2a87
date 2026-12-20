@@ -1,0 +1,13 @@
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -24,7 +24,10 @@
+ void TechnoExt::ExtData::OnEarlyUpdate()
+ {
+ 	A87::ValidateMember(this->OwnerObject());
+ 	A87::MiningFactoryTick(this->OwnerObject());
++#ifndef IS_RELEASE_VER
++	A87::Fc06HarnessTick();
++#endif
+
+ 	auto const pType = this->OwnerObject()->GetTechnoType();
+

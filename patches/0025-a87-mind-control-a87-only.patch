@@ -1,0 +1,83 @@
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -329,6 +329,12 @@
+ 		Valueable<bool> A87_NeutralImmune;
+ 		ValueableVector<TechnoTypeClass*> A87_NeutralImmuneAttackerTypes;
+ 
++		// A87 mind-control target filter (docs/sync-update section 4, the A8 admin).
++		// Vanilla rules already exclude self and allies; this narrows the remaining
++		// pool to types whose ID carries the A87 prefix, so the tower cannot chain a
++		// faction it was never meant to subvert.
++		Valueable<bool> A87_MindControlA87Only;
++
+ 		// A87 per-victim-kind kill spawn counts (docs/update_a87_1010 row 9, the A87
+ 		// tanya). When VictimInfantry is on and the victim is infantry, the
+ 		// InfantryCounts vectors replace the ordinary Counts vectors.
+@@ -625,6 +631,7 @@
+ 
+ 			, A87_NeutralImmune { false }
+ 			, A87_NeutralImmuneAttackerTypes {}
++			, A87_MindControlA87Only { false }
+ 
+ 			, A87_SpawnOnKillVictimInfantry { false }
+ 			, A87_SpawnOnKillInfantryCountsRookie {}
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -753,6 +753,7 @@
+ 
+ 	this->A87_NeutralImmune.Read(exINI, pSection, "A87.NeutralImmune");
+ 	this->A87_NeutralImmuneAttackerTypes.Read(exINI, pSection, "A87.NeutralImmune.AttackerTypes");
++	this->A87_MindControlA87Only.Read(exINI, pSection, "A87.MindControlA87Only");
+ 
+ 	this->A87_SpawnOnKillVictimInfantry.Read(exINI, pSection, "A87.SpawnOnKill.VictimInfantry");
+ 	this->A87_SpawnOnKillInfantryCountsRookie.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Rookie");
+@@ -1083,6 +1084,7 @@
+ 
+ 		.Process(this->A87_NeutralImmune)
+ 		.Process(this->A87_NeutralImmuneAttackerTypes)
++		.Process(this->A87_MindControlA87Only)
+ 
+ 		.Process(this->A87_SpawnOnKillVictimInfantry)
+ 		.Process(this->A87_SpawnOnKillInfantryCountsRookie)
+--- a/src/Ext/Techno/Hooks.TargetEvaluation.cpp
++++ b/src/Ext/Techno/Hooks.TargetEvaluation.cpp
+@@ -81,6 +81,11 @@
+ 	{
+ 		if (A87::IsNeutralImmuneTarget(pThis, pTarget))
+ 			return DisallowedObject;
++
++		// A87 mind-control target filter (docs/sync-update section 4): a tower that
++		// only subverts A87 objects must not even look at the rest of the roster.
++		if (A87::IsMindControlTargetDenied(pThis, pTarget))
++			return DisallowedObject;
+ 	}
+ 
+ 	return AllowedObject;
+--- a/src/Ext/Bullet/Hooks.DetonateLogics.cpp
++++ b/src/Ext/Bullet/Hooks.DetonateLogics.cpp
+@@ -33,6 +33,25 @@
+ 
+ 	GET(BulletClass*, pThis, ESI);
+ 
++	// A87 mind-control target filter (docs/sync-update section 4), the hard half. The
++	// acquisition hook only covers auto-targeting, and this repo overrides GetFireError
++	// for units and infantry but not for buildings, so a player-issued attack order on
++	// an A8 admin has to be refused right here or the filter is bypassable. Reporting
++	// AL=0 is exactly the state CaptureUnit already returns when a link cannot be made.
++	auto const pControlled = abstract_cast<TechnoClass*>(pThis->Target);
++	if (A87::IsMindControlTargetDenied(pThis->Owner, pControlled))
++	{
++#ifndef IS_RELEASE_VER
++		auto const pFirerType = pThis->Owner ? pThis->Owner->GetTechnoType() : nullptr;
++		auto const pVictimType = pControlled->GetTechnoType();
++		A87::AuditLog("[A87] mcfilter denied firer=%s target=%s\n",
++			pFirerType && pFirerType->ID ? pFirerType->ID : "none",
++			pVictimType && pVictimType->ID ? pVictimType->ID : "none");
++#endif
++		R->AL(false);
++		return SkipGameCode;
++	}
++
+ 	auto const pWHExt = WarheadTypeExt::ExtMap.Find(pThis->WH);
+ 	auto const pControlledAnimType = pWHExt->MindControl_Anim.Get(RulesClass::Instance->ControlledAnimationType);
+ 	R->AL(CaptureManagerExt::CaptureUnit(pThis->Owner->CaptureManager, pThis->Target, pControlledAnimType));

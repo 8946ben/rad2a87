@@ -1,0 +1,75 @@
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -27,6 +27,7 @@
+ 	A87::MiningFactoryTick(this->OwnerObject());
+ 	A87::DeployHealTick(this->OwnerObject());
+ 	A87::NeutralLureTick(this->OwnerObject());
++	A87::NeutralHostilityTick(this->OwnerObject());
+ 	A87::ResonanceTick(this->OwnerObject());
+ 	A87::StatueHealthShareTick(this->OwnerObject());
+ #ifndef IS_RELEASE_VER
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -373,6 +373,13 @@
+ 		Valueable<bool> A87_ResonanceEnabled;
+ 		Valueable<int> A87_ResonanceInterval;
+ 		Valueable<int> A87_ResonanceRange;
++		// docs/sync-update 7.5 item 21: the mutual-hostility pulse between this
++		// faction and the neutral A87 population, and the clear for a neutral card
++		// that is locked on an A87 building it can never hurt. Range 0 means "use the
++		// unit's own weapon reach or sight, whichever carries further".
++		Valueable<bool> A87_NeutralHostilityEnabled;
++		Valueable<int> A87_NeutralHostilityInterval;
++		Valueable<int> A87_NeutralHostilityRange;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -654,6 +661,9 @@
+ 			, A87_ResonanceEnabled { false }
+ 			, A87_ResonanceInterval { A87::DefaultResonanceInterval }
+ 			, A87_ResonanceRange { 0 }
++			, A87_NeutralHostilityEnabled { false }
++			, A87_NeutralHostilityInterval { A87::DefaultNeutralHostilityInterval }
++			, A87_NeutralHostilityRange { 0 }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -799,6 +799,9 @@
+ 	this->A87_ResonanceEnabled.Read(exINI, pSection, "A87.Resonance.Enabled");
+ 	this->A87_ResonanceInterval.Read(exINI, pSection, "A87.Resonance.Interval");
+ 	this->A87_ResonanceRange.Read(exINI, pSection, "A87.Resonance.Range");
++	this->A87_NeutralHostilityEnabled.Read(exINI, pSection, "A87.NeutralHostility.Enabled");
++	this->A87_NeutralHostilityInterval.Read(exINI, pSection, "A87.NeutralHostility.Interval");
++	this->A87_NeutralHostilityRange.Read(exINI, pSection, "A87.NeutralHostility.Range");
+ 
+ 	if (this->A87_NeutralLureEnabled && this->A87_NeutralLureInterval < 1)
+ 	{
+@@ -809,6 +812,16 @@
+ 		this->A87_NeutralLureInterval = A87::DefaultNeutralLureInterval;
+ 	}
+ 
++	if (this->A87_NeutralHostilityEnabled && this->A87_NeutralHostilityInterval < 1)
++	{
++		// A zero interval would sweep the whole unit array every frame, same as the
++		// signal device's.
++		Debug::Log("[Developer warning] [%s] A87.NeutralHostility.Interval=%d is below 1, raised to %d.\n",
++			pSection, this->A87_NeutralHostilityInterval.Get(), A87::DefaultNeutralHostilityInterval);
++
++		this->A87_NeutralHostilityInterval = A87::DefaultNeutralHostilityInterval;
++	}
++
+ 	if (this->A87_ResonanceEnabled && this->A87_ResonanceInterval < 1)
+ 	{
+ 		Debug::Log("[Developer warning] [%s] A87.Resonance.Interval=%d is below 1, raised to %d.\n",
+@@ -1107,6 +1120,9 @@
+ 		.Process(this->A87_ResonanceEnabled)
+ 		.Process(this->A87_ResonanceInterval)
+ 		.Process(this->A87_ResonanceRange)
++		.Process(this->A87_NeutralHostilityEnabled)
++		.Process(this->A87_NeutralHostilityInterval)
++		.Process(this->A87_NeutralHostilityRange)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)

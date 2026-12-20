@@ -1,0 +1,74 @@
+--- a/src/Utilities/Stream.h
++++ b/src/Utilities/Stream.h
+@@ -160,6 +160,12 @@
+ 
+ 	// helpers
+ 
++	// Optional extension fields can be absent from a complete older block.
++	bool AtEndOfBlock() const
++	{
++		return this->stream->Offset() == this->stream->Size();
++	}
++
+ 	bool ExpectEndOfBlock() const
+ 	{
+ 		if (!this->Success() || this->stream->Size() != this->stream->Offset())
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -91,6 +91,7 @@
+ 		// buildings whose type carries A87.DeferredCloning.Enabled ever fill it, and
+ 		// it rides the savegame stream so a reloaded buffer still pays out.
+ 		ValueableVector<TechnoTypeClass*> A87_DeferredClones;
++		A87::InstanceState A87_State {};
+ 
+ 		ExtData(TechnoClass* OwnerObject) : Extension<TechnoClass>(OwnerObject)
+ 			, TypeExtData { nullptr }
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -621,12 +621,17 @@
+ {
+ 	Extension<TechnoClass>::LoadFromStream(Stm);
+ 	this->Serialize(Stm);
++	// 0.8.54 ended at A87_DeferredClones. Never inherit a later timeline.
++	this->A87_State = {};
++	if (Stm.Success() && !Stm.AtEndOfBlock())
++		this->A87_State.Serialize(Stm);
+ }
+ 
+ void TechnoExt::ExtData::SaveToStream(PhobosStreamWriter& Stm)
+ {
+ 	Extension<TechnoClass>::SaveToStream(Stm);
+ 	this->Serialize(Stm);
++	this->A87_State.Serialize(Stm);
+ }
+ 
+ bool TechnoExt::LoadGlobals(PhobosStreamReader& Stm)
+--- a/src/Ext/House/Body.h
++++ b/src/Ext/House/Body.h
+@@ -62,6 +62,7 @@
+ 			int ShotCount;
+ 		};
+ 		std::vector<SWExt> SuperExts;
++		std::vector<TechnoTypeClass*> A87_SpyUnlocks;
+ 
+ 		ExtData(HouseClass* OwnerObject) : Extension<HouseClass>(OwnerObject)
+ 			, PowerPlantEnhancers {}
+--- a/src/Ext/House/Body.cpp
++++ b/src/Ext/House/Body.cpp
+@@ -643,12 +643,16 @@
+ {
+ 	Extension<HouseClass>::LoadFromStream(Stm);
+ 	this->Serialize(Stm);
++	this->A87_SpyUnlocks.clear();
++	if (Stm.Success() && !Stm.AtEndOfBlock())
++		Stm.Process(this->A87_SpyUnlocks);
+ }
+ 
+ void HouseExt::ExtData::SaveToStream(PhobosStreamWriter& Stm)
+ {
+ 	Extension<HouseClass>::SaveToStream(Stm);
+ 	this->Serialize(Stm);
++	Stm.Process(this->A87_SpyUnlocks);
+ }
+ 
+ bool HouseExt::LoadGlobals(PhobosStreamReader& Stm)

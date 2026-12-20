@@ -1,0 +1,21 @@
+# A87 0.8.51 (docs/sync-update 7.5 item 36, player): hand the session-end rule back
+# to the engine - pin the "Short Game" checkbox on instead of polling buildings
+# and calling HouseClass::Lose (the 0.8.48 scan ended matches with both sides
+# still standing). Zero new hooks: one call point on the existing OnEarlyUpdate
+# drive; the pulse returns immediately once the option is already set.
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -32,6 +32,13 @@
+ 	A87::ResonanceTick(this->OwnerObject());
+ 	A87::StatueHealthShareTick(this->OwnerObject());
+ 	A87::CrateSpawnerTick(this->OwnerObject());
++	// docs/sync-update 7.5 item 36 (player, 0.8.48; reworked 0.8.51): the engine's own
++	// "Short Game" checkbox decides whether a side is eliminated once its last
++	// building is destroyed, and it already treats a mobile base as a building. The
++	// shipped session had that checkbox off, so the engine never ran its pass; this
++	// call only pins the option on and leaves the elimination - and the mobile-base
++	// exemption - to the engine.
++	A87::EnsureShortGameTick();
+ #ifndef IS_RELEASE_VER
+ 	A87::Fc06HarnessTick();
+ #endif

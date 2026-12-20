@@ -1,0 +1,138 @@
+diff --git a/src/Ext/Techno/Body.cpp b/src/Ext/Techno/Body.cpp
+index 99b0fe3..932645e 100644
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -612,6 +612,7 @@ void TechnoExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_FormationId)
+ 		.Process(this->A87_OriginStatueId)
+ 		.Process(this->A87_DestructionEffectsHandled)
++		.Process(this->A87_HitSpawnCounter)
+ 		;
+ }
+ 
+diff --git a/src/Ext/Techno/Body.h b/src/Ext/Techno/Body.h
+index 0e81360..f10e5e9 100644
+--- a/src/Ext/Techno/Body.h
++++ b/src/Ext/Techno/Body.h
+@@ -82,6 +82,10 @@ public:
+ 		uint32_t A87_FormationId;
+ 		uint32_t A87_OriginStatueId;
+ 		bool A87_DestructionEffectsHandled;
++		// A87 hit-spawn progress (docs/sync-update section 7.4): hits taken since the
++		// last card, surviving save/load so a reloaded prototype does not restart its
++		// count. Only types with A87.HitSpawn.Enabled ever leave zero.
++		int A87_HitSpawnCounter;
+ 
+ 		ExtData(TechnoClass* OwnerObject) : Extension<TechnoClass>(OwnerObject)
+ 			, TypeExtData { nullptr }
+@@ -131,6 +135,7 @@ public:
+ 			, A87_FormationId { A87::NoGroupId }
+ 			, A87_OriginStatueId { A87::NoGroupId }
+ 			, A87_DestructionEffectsHandled { false }
++			, A87_HitSpawnCounter { 0 }
+ 		{ }
+ 
+ 		void OnEarlyUpdate();
+diff --git a/src/Ext/Techno/Hooks.ReceiveDamage.cpp b/src/Ext/Techno/Hooks.ReceiveDamage.cpp
+index 8481271..8d4fb14 100644
+--- a/src/Ext/Techno/Hooks.ReceiveDamage.cpp
++++ b/src/Ext/Techno/Hooks.ReceiveDamage.cpp
+@@ -24,6 +24,11 @@ DEFINE_HOOK(0x701900, TechnoClass_ReceiveDamage_Shield, 0x6)
+ 		return 0;
+ 	}
+ 
++	// A87 hit-spawn (docs/sync-update 7.4). Counted at the real damage receiver, so
++	// forced shots and area hits count exactly like ordinary ones; a type without
++	// A87.HitSpawn.Enabled never reaches a counter.
++	A87::OnTechnoDamaged(pThis, args->Attacker, args->Damage);
++
+ 	const auto pExt = TechnoExt::ExtMap.Find(pThis);
+ 
+ 	int nDamageLeft = *args->Damage;
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index 15975eb..3ee1dc7 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -759,6 +759,25 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 	this->A87_SpawnOnKillInfantryCountsVeteran.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Veteran");
+ 	this->A87_SpawnOnKillInfantryCountsElite.Read(exINI, pSection, "A87.SpawnOnKill.InfantryCounts.Elite");
+ 
++	this->A87_HitSpawnEnabled.Read(exINI, pSection, "A87.HitSpawn.Enabled");
++	this->A87_HitSpawnThreshold.Read(exINI, pSection, "A87.HitSpawn.Threshold");
++	this->A87_HitSpawnTypesRookie.Read(exINI, pSection, "A87.HitSpawn.Types.Rookie");
++	this->A87_HitSpawnTypesVeteran.Read(exINI, pSection, "A87.HitSpawn.Types.Veteran");
++	this->A87_HitSpawnTypesElite.Read(exINI, pSection, "A87.HitSpawn.Types.Elite");
++	this->A87_HitSpawnNeutral.Read(exINI, pSection, "A87.HitSpawn.Neutral");
++	this->A87_HitSpawnAggressive.Read(exINI, pSection, "A87.HitSpawn.Aggressive");
++	this->A87_HitSpawnRequireDifferentOwner.Read(exINI, pSection, "A87.HitSpawn.RequireDifferentOwner");
++
++	if (this->A87_HitSpawnEnabled && this->A87_HitSpawnThreshold < 1)
++	{
++		// A threshold below 1 would hand out a card on the very first hit, which is
++		// a configuration error rather than a design; converge on the default.
++		Debug::Log("[Developer warning] [%s] A87.HitSpawn.Threshold=%d is below 1, raised to %d.\n",
++			pSection, this->A87_HitSpawnThreshold.Get(), A87::DefaultHitSpawnThreshold);
++
++		this->A87_HitSpawnThreshold = A87::DefaultHitSpawnThreshold;
++	}
++
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+ }
+@@ -1031,6 +1050,15 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_SpawnOnKillInfantryCountsRookie)
+ 		.Process(this->A87_SpawnOnKillInfantryCountsVeteran)
+ 		.Process(this->A87_SpawnOnKillInfantryCountsElite)
++
++		.Process(this->A87_HitSpawnEnabled)
++		.Process(this->A87_HitSpawnThreshold)
++		.Process(this->A87_HitSpawnTypesRookie)
++		.Process(this->A87_HitSpawnTypesVeteran)
++		.Process(this->A87_HitSpawnTypesElite)
++		.Process(this->A87_HitSpawnNeutral)
++		.Process(this->A87_HitSpawnAggressive)
++		.Process(this->A87_HitSpawnRequireDifferentOwner)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index 03ccd4d..f16914e 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -337,6 +337,20 @@ public:
+ 		ValueableVector<int> A87_SpawnOnKillInfantryCountsVeteran;
+ 		ValueableVector<int> A87_SpawnOnKillInfantryCountsElite;
+ 
++		// A87 hit-spawn (docs/sync-update section 7.4, the A87 prototype). Every
++		// Threshold counted hits from a different owner hand out one card per type
++		// listed for the victim's own rank. The counter lives on the victim and is
++		// saved; Neutral=no gives the cards to the victim's own house, which is
++		// what makes them player-controllable. See A87::OnTechnoDamaged.
++		Valueable<bool> A87_HitSpawnEnabled;
++		Valueable<int> A87_HitSpawnThreshold;
++		ValueableVector<TechnoTypeClass*> A87_HitSpawnTypesRookie;
++		ValueableVector<TechnoTypeClass*> A87_HitSpawnTypesVeteran;
++		ValueableVector<TechnoTypeClass*> A87_HitSpawnTypesElite;
++		Valueable<bool> A87_HitSpawnNeutral;
++		Valueable<bool> A87_HitSpawnAggressive;
++		Valueable<bool> A87_HitSpawnRequireDifferentOwner;
++
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+ 			, HealthBar_Hide { false }
+@@ -599,6 +613,15 @@ public:
+ 			, A87_SpawnOnKillInfantryCountsRookie {}
+ 			, A87_SpawnOnKillInfantryCountsVeteran {}
+ 			, A87_SpawnOnKillInfantryCountsElite {}
++
++			, A87_HitSpawnEnabled { false }
++			, A87_HitSpawnThreshold { A87::DefaultHitSpawnThreshold }
++			, A87_HitSpawnTypesRookie {}
++			, A87_HitSpawnTypesVeteran {}
++			, A87_HitSpawnTypesElite {}
++			, A87_HitSpawnNeutral { false }
++			, A87_HitSpawnAggressive { false }
++			, A87_HitSpawnRequireDifferentOwner { true }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

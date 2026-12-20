@@ -1,0 +1,12 @@
+diff --git a/Phobos.vcxproj b/Phobos.vcxproj
+--- a/Phobos.vcxproj
++++ b/Phobos.vcxproj
+@@ -188,7 +188,8 @@
+     <ClCompile Include="src\Ext\A87\A87Ext.cpp" />
+     <ClCompile Include="src\Ext\A87\A87Grouping.cpp" />
+     <ClCompile Include="src\Ext\A87\A87Mining.cpp" />
+     <ClCompile Include="src\Ext\A87\A87Reinforcements.cpp" />
++    <ClCompile Include="src\Ext\A87\A87MapOverrides.cpp" />
+   </ItemGroup>
+   <ItemGroup>
+     <ClInclude Include="src\Ext\Cell\Body.h" />

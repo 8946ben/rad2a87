@@ -1,0 +1,10 @@
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -24,6 +24,7 @@
+ void TechnoExt::ExtData::OnEarlyUpdate()
+ {
+ 	A87::ValidateMember(this->OwnerObject());
++	A87::MiningFactoryTick(this->OwnerObject());
+ 
+ 	auto const pType = this->OwnerObject()->GetTechnoType();
+ 

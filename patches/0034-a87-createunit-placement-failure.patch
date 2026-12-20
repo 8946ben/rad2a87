@@ -1,0 +1,14 @@
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -265,8 +265,9 @@
+ 			}
+ 			else
+ 			{
+-				if (pTechno)
+-					pTechno->UnInit();
++				// No caller may count or inspect a failed placement after UnInit.
++				pTechno->UnInit();
++				return nullptr;
+ 			}
+ 
+ 			return pTechno;

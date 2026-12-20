@@ -1,0 +1,26 @@
+diff --git a/Phobos.vcxproj b/Phobos.vcxproj
+index ffb7947..32a9491 100644
+--- a/Phobos.vcxproj
++++ b/Phobos.vcxproj
+@@ -185,6 +185,10 @@
+     <ClCompile Include="src\Utilities\AresAddressInit.cpp" />
+     <ClCompile Include="src\Misc\SyncLogging.cpp" />
+     <ClCompile Include="YRpp\StaticInits.cpp" />
++    <ClCompile Include="src\Ext\A87\A87Ext.cpp" />
++    <ClCompile Include="src\Ext\A87\A87Grouping.cpp" />
++    <ClCompile Include="src\Ext\A87\A87Mining.cpp" />
++    <ClCompile Include="src\Ext\A87\A87Reinforcements.cpp" />
+   </ItemGroup>
+   <ItemGroup>
+     <ClInclude Include="src\Ext\Cell\Body.h" />
+@@ -280,6 +284,10 @@
+     <ClInclude Include="src\Utilities\AresFunctions.h" />
+     <ClInclude Include="lib\nameof\nameof.h" />
+     <ClInclude Include="YRpp\GameTextManager.h" />
++    <ClInclude Include="src\Ext\A87\A87Ext.h" />
++    <ClInclude Include="src\Ext\A87\A87Grouping.h" />
++    <ClInclude Include="src\Ext\A87\A87Mining.h" />
++    <ClInclude Include="src\Ext\A87\A87Reinforcements.h" />
+   </ItemGroup>
+   <ItemGroup>
+     <ResourceCompile Include="src\version.rc" />

@@ -1,0 +1,72 @@
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -667,6 +667,7 @@
+ 	this->A87_MiningFactoryFortressCapacity.Read(exINI, pSection, "A87.MiningFactory.FortressCapacity");
+ 	this->A87_MiningFactoryMaxMiners.Read(exINI, pSection, "A87.MiningFactory.MaxMiners");
+ 	this->A87_MiningFactoryConvertible.Read(exINI, pSection, "A87.MiningFactory.Convertible");
++	this->A87_MiningFactoryMinerType.Read(exINI, pSection, "A87.MiningFactory.MinerType");
+ 
+ 	if (this->A87_MiningFactoryEnabled)
+ 	{
+@@ -690,6 +691,23 @@
+ 		}
+ 	}
+ 
++	// 0.8.53 (player): A87.MiningFactory.MinerType lives on the convertible entrant, not on
++	// the factory, which is why this is not inside the Enabled block above. A SlaveManager
++	// holds exactly one infantry type (SlaveManagerClass::SlaveType), so pointing it at a
++	// vehicle or a building would hand the engine a type it cannot create a slave from -
++	// the entry is dropped instead, and the entrant falls back to the factory's own
++	// Enslaves type the way the recruit always did.
++	if (auto const pMinerType = this->A87_MiningFactoryMinerType.Get())
++	{
++		if (pMinerType->WhatAmI() != AbstractType::InfantryType)
++		{
++			Debug::Log("[Developer warning] [%s] A87.MiningFactory.MinerType=%s is not an infantry type, ignored.\n",
++				pSection, pMinerType->ID);
++
++			this->A87_MiningFactoryMinerType = nullptr;
++		}
++	}
++
+ 	this->A87_SpawnOnDeathTypes.Read(exINI, pSection, "A87.SpawnOnDeath.Types");
+ 	this->A87_SpawnOnDeathCountsRookie.Read(exINI, pSection, "A87.SpawnOnDeath.Counts.Rookie");
+ 	this->A87_SpawnOnDeathCountsVeteran.Read(exINI, pSection, "A87.SpawnOnDeath.Counts.Veteran");
+@@ -1104,6 +1122,7 @@
+ 		.Process(this->A87_MiningFactoryFortressCapacity)
+ 		.Process(this->A87_MiningFactoryMaxMiners)
+ 		.Process(this->A87_MiningFactoryConvertible)
++		.Process(this->A87_MiningFactoryMinerType)
+ 
+ 		.Process(this->A87_SpawnOnDeathTypes)
+ 		.Process(this->A87_SpawnOnDeathCountsRookie)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -264,11 +264,16 @@
+ 		// overflow-mining factory (the A87MM vehicle and A87MMM building forms);
+ 		// FortressCapacity is the garrison slot count that must fill before overflow
+ 		// converts, MaxMiners caps managed miners, and Convertible marks infantry
+-		// (A87N) that overflow may turn into A87MINER.
++		// (A87N / A87BLUE / A87YELLOW) that overflow may turn into a managed miner.
+ 		Valueable<bool> A87_MiningFactoryEnabled;
+ 		Valueable<int> A87_MiningFactoryFortressCapacity;
+ 		Valueable<int> A87_MiningFactoryMaxMiners;
+ 		Valueable<bool> A87_MiningFactoryConvertible;
++		// 0.8.53 (player): which miner type a convertible entrant becomes. Empty means
++		// "the factory's own Enslaves type", which is what keeps the recruit on the
++		// shipped A87MINER without anyone writing the key; the blue and yellow cards
++		// name a grade with a bigger basket and a shorter harvest cycle.
++		Valueable<TechnoTypeClass*> A87_MiningFactoryMinerType;
+ 
+ 		// A87 reinforcement mechanics. Ranked count vectors line up with the type
+ 		// vector; missing entries mean zero. SpawnOnDeath is evaluated from the
+@@ -615,6 +620,7 @@
+ 			, A87_MiningFactoryFortressCapacity { A87::DefaultFortressCapacity }
+ 			, A87_MiningFactoryMaxMiners { A87::DefaultMaxMiners }
+ 			, A87_MiningFactoryConvertible { false }
++			, A87_MiningFactoryMinerType { nullptr }
+ 
+ 			, A87_SpawnOnDeathTypes {}
+ 			, A87_SpawnOnDeathCountsRookie {}

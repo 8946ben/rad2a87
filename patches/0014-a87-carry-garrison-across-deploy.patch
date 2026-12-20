@@ -1,0 +1,26 @@
+--- a/src/Ext/Unit/Hooks.DeploysInto.cpp
++++ b/src/Ext/Unit/Hooks.DeploysInto.cpp
+@@ -4,6 +4,7 @@
+ #include <Ext/TerrainType/Body.h>
+ #include <Ext/CaptureManager/Body.h>
+ #include <Ext/WarheadType/Body.h>
++#include <Ext/A87/A87Ext.h>
+ 
+ static void TransferMindControlOnDeploy(TechnoClass* pTechnoFrom, TechnoClass* pTechnoTo)
+ {
+@@ -80,6 +81,7 @@
+ 	ShieldClass::SyncShieldToAnother(pUnit, pStructure);
+ 	TechnoExt::SyncInvulnerability(pUnit, pStructure);
+ 	AttachEffectClass::TransferAttachedEffects(pUnit, pStructure);
++	A87::CarryGarrisonIntoBuilding(pUnit, pStructure);
+ 
+ 	return 0;
+ }
+@@ -93,6 +95,7 @@
+ 	ShieldClass::SyncShieldToAnother(pStructure, pUnit);
+ 	TechnoExt::SyncInvulnerability(pStructure, pUnit);
+ 	AttachEffectClass::TransferAttachedEffects(pStructure, pUnit);
++	A87::CarryGarrisonIntoVehicle(pStructure, pUnit);
+ 
+ 	// This line will break the bahavior of UnDeploysInto buildings. However, it might serve a purpose that no one knows yet
+ 	// Comment out the line instead of removing it for now, so we can turn to it if something related goes wrong in the future

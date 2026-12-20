@@ -1,0 +1,46 @@
+diff --git a/src/Ext/House/Hooks.cpp b/src/Ext/House/Hooks.cpp
+index 6deb68c..5414f36 100644
+--- a/src/Ext/House/Hooks.cpp
++++ b/src/Ext/House/Hooks.cpp
+@@ -198,6 +198,10 @@ DEFINE_HOOK(0x7015C9, TechnoClass_Captured_UpdateTracking, 0x6)
+ 	GET(TechnoClass* const, pThis, ESI);
+ 	GET(HouseClass* const, pNewOwner, EBP);
+ 
++	// pThis->Owner is still the previous owner here, so this is the earliest point
++	// where a capture can be noticed. A member that changes hands leaves its group.
++	A87::DetachMember(pThis);
++
+ 	auto const pType = pThis->GetTechnoType();
+ 	auto const pExt = TechnoExt::ExtMap.Find(pThis);
+ 	auto const pOwnerExt = HouseExt::ExtMap.Find(pThis->Owner);
+diff --git a/src/Ext/Techno/Body.Update.cpp b/src/Ext/Techno/Body.Update.cpp
+index af9500d..62c498f 100644
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -23,6 +23,8 @@
+ // It's not recommended to do anything more here it could have a better place for performance consideration
+ void TechnoExt::ExtData::OnEarlyUpdate()
+ {
++	A87::ValidateMember(this->OwnerObject());
++
+ 	auto const pType = this->OwnerObject()->GetTechnoType();
+ 
+ 	// Set only if unset or type is changed
+diff --git a/src/Ext/Techno/Body.cpp b/src/Ext/Techno/Body.cpp
+index 22acbbc..0bb7535 100644
+--- a/src/Ext/Techno/Body.cpp
++++ b/src/Ext/Techno/Body.cpp
+@@ -658,6 +662,13 @@ DEFINE_HOOK(0x6F4500, TechnoClass_DTOR, 0x5)
+ {
+ 	GET(TechnoClass*, pItem, ECX);
+ 
++	A87::DetachMember(pItem);
++
++	// A destroyed statue must not keep lending its safe zone to its members, and a
++	// later object that reuses the freed UniqueID must not inherit it either.
++	if (pItem->WhatAmI() == AbstractType::Building)
++		A87::DetachStatue(pItem->UniqueID);
++
+ 	TechnoExt::ExtMap.Remove(pItem);
+ 
+ 	return 0;

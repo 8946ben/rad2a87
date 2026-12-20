@@ -1,0 +1,34 @@
+diff --git a/src/Ext/SWType/Hooks.cpp b/src/Ext/SWType/Hooks.cpp
+index 18cc1d7..ab20b2f 100644
+--- a/src/Ext/SWType/Hooks.cpp
++++ b/src/Ext/SWType/Hooks.cpp
+@@ -2,6 +2,7 @@
+
+ #include <SuperClass.h>
+
++#include <Ext/A87/A87Ext.h>
+ #include <Ext/House/Body.h>
+
+ // Ares hooked at 0x6CC390 and jumped to 0x6CDE40
+@@ -43,6 +44,8 @@ DEFINE_HOOK(0x6CB5EB, SuperClass_Grant_ShowTimer, 0x5)
+
+ DEFINE_HOOK(0x6DBE74, Tactical_SuperLinesCircles_ShowDesignatorRange, 0x7)
+ {
++	A87::DrawSelectedStatueRanges();
++
+ 	if (!Phobos::Config::ShowDesignatorRange || !(RulesExt::Global()->ShowDesignatorRange) || Unsorted::CurrentSWType == -1)
+ 		return 0;
+
+diff --git a/src/Ext/Techno/Hooks.Pips.cpp b/src/Ext/Techno/Hooks.Pips.cpp
+index 64ad261..2340b51 100644
+--- a/src/Ext/Techno/Hooks.Pips.cpp
++++ b/src/Ext/Techno/Hooks.Pips.cpp
+@@ -63,6 +63,8 @@ DEFINE_HOOK(0x6F534E, TechnoClass_DrawExtras_Insignia, 0x5)
+
+ 	if (pThis->VisualCharacter(false, nullptr) != VisualType::Hidden)
+ 	{
++		A87::DrawGroupLabel(pThis, pLocation, pBounds);
++
+ 		if (RulesExt::Global()->DrawInsignia_OnlyOnSelected.Get() && !pThis->IsSelected && !pThis->IsMouseHovering)
+ 			return SkipGameCode;
+ 		else

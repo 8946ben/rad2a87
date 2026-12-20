@@ -1,0 +1,59 @@
+--- a/src/Ext/Techno/Hooks.cpp
++++ b/src/Ext/Techno/Hooks.cpp
+@@ -516,23 +516,10 @@
+ 	return 0;
+ }
+ 
+-DEFINE_HOOK(0x71067B, TechnoClass_EnterTransport_LaserTrails, 0x7)
+-{
+-	GET(TechnoClass*, pTechno, EDI);
+-
+-	auto pTechnoExt = TechnoExt::ExtMap.Find(pTechno);
+-
+-	if (pTechnoExt)
+-	{
+-		for (auto& trail : pTechnoExt->LaserTrails)
+-		{
+-			trail.Visible = false;
+-			trail.LastLocation = { };
+-		}
+-	}
+-
+-	return 0;
+-}
++// The 0x71067B handler that used to live here (TechnoClass_EnterTransport_LaserTrails) was
++// merged into the single A87-aware handler in Hooks.Transport.cpp: Syringe must not see two
++// DEFINE_HOOK sites on one address (docs/28 5.4), and the A87 conversion consumes the
++// entrant, so a second handler on the same object would be a use-after-free.
+ 
+ // I don't think buildings should have laser-trails
+ DEFINE_HOOK(0x4D7221, FootClass_Unlimbo_LaserTrails, 0x6)
+--- a/src/Ext/Techno/Hooks.Transport.cpp
++++ b/src/Ext/Techno/Hooks.Transport.cpp
+@@ -62,10 +62,26 @@
+ 	return 0;
+ }
+ 
++// NOTE: this is the ONLY handler at 0x71067B. Stock Phobos used to define a second one
++// (TechnoClass_EnterTransport_LaserTrails in Hooks.cpp) at the same address, which is
++// exactly what docs/28 5.4 forbids: Syringe has no defined behaviour for two handlers on
++// one address, and the A87 conversion can free the entrant, so a second handler touching
++// the same object afterwards would be a use-after-free. The laser-trail reset that used to
++// live there is merged in below.
+ DEFINE_HOOK(0x71067B, TechnoClass_EnterTransport, 0x7)
+ {
+ 	GET(TechnoClass*, pThis, ESI);
+ 	GET(FootClass*, pPassenger, EDI);
++
++	// Moved here from the removed Hooks.cpp handler: hide the entering techno's laser trails.
++	if (auto const pPassengerExt = pPassenger ? TechnoExt::ExtMap.Find(pPassenger) : nullptr)
++	{
++		for (auto& trail : pPassengerExt->LaserTrails)
++		{
++			trail.Visible = false;
++			trail.LastLocation = { };
++		}
++	}
+ 
+ 	// A87 overflow mining factory (docs/28 5.4). This hook point is proven by disassembly
+ 	// to sit before CargoClass::AddPassenger (call 0x4733A0 at 0x710682): when the fortress

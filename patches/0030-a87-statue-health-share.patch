@@ -1,0 +1,67 @@
+# A87 0.8.47 (docs/sync-update 7.5 item 34, player): the statue's group-free
+# health share. Three BuildingTypeExt fields + INI read + clamp +
+# serialization; the pulse itself reuses the 0.8.36 equal-ratio maths from
+# ext/a87 and zero new hooks.
+--- a/src/Ext/BuildingType/Body.h
++++ b/src/Ext/BuildingType/Body.h
+@@ -95,6 +95,13 @@
+ 		// EqualRatioPeriodic; the once mode has no cadence to configure.
+ 		Valueable<int> A87_GroupingHealthInterval;
+ 		Valueable<bool> A87_GroupingSafeZone;
++		// docs/sync-update 7.5 item 34 (player, 0.8.47): the group-free health share.
++		// Modelled on the resonance coil - every Interval frames the statue re-reads
++		// its Range and equalizes the health ratios of whoever stands inside, no
++		// groups, no formation record, no safe zone.
++		Valueable<bool> A87_HealthShareEnabled;
++		Valueable<int> A87_HealthShareInterval;
++		Valueable<int> A87_HealthShareRange;
+ 
+ 		ExtData(BuildingTypeClass* OwnerObject) : Extension<BuildingTypeClass>(OwnerObject)
+ 			, PowersUp_Owner { AffectedHouse::Owner }
+@@ -154,6 +161,9 @@
+ 			, A87_GroupingHealthMode { A87::GroupHealthMode::EqualRatioOnce }
+ 			, A87_GroupingHealthInterval { A87::DefaultGroupingHealthInterval }
+ 			, A87_GroupingSafeZone { true }
++			, A87_HealthShareEnabled { false }
++			, A87_HealthShareInterval { A87::DefaultHealthShareInterval }
++			, A87_HealthShareRange { A87::DefaultHealthShareRange }
+ 		{ }
+ 
+ 		// Ares 0.A functions
+--- a/src/Ext/BuildingType/Body.cpp
++++ b/src/Ext/BuildingType/Body.cpp
+@@ -230,6 +230,9 @@
+ 	this->A87_GroupingHealthMode.Read(exINI, pSection, "A87.Grouping.HealthMode");
+ 	this->A87_GroupingHealthInterval.Read(exINI, pSection, "A87.Grouping.HealthInterval");
+ 	this->A87_GroupingSafeZone.Read(exINI, pSection, "A87.Grouping.SafeZone");
++	this->A87_HealthShareEnabled.Read(exINI, pSection, "A87.HealthShare.Enabled");
++	this->A87_HealthShareInterval.Read(exINI, pSection, "A87.HealthShare.Interval");
++	this->A87_HealthShareRange.Read(exINI, pSection, "A87.HealthShare.Range");
+ 
+ 	// A capacity below one would make the group-size lower bound a division by zero.
+ 	if (this->A87_GroupingCapacity < 1)
+@@ -239,6 +242,14 @@
+ 	// than as a designed rhythm; one frame is the floor the runtime also enforces.
+ 	if (this->A87_GroupingHealthInterval < 1)
+ 		this->A87_GroupingHealthInterval = 1;
++
++	// Same floor for the group-free health share, and a zero radius would make the
++	// pulse collect nothing forever, so both fall back to the shipped defaults.
++	if (this->A87_HealthShareEnabled && this->A87_HealthShareInterval < 1)
++		this->A87_HealthShareInterval = A87::DefaultHealthShareInterval;
++
++	if (this->A87_HealthShareEnabled && this->A87_HealthShareRange < 1)
++		this->A87_HealthShareRange = A87::DefaultHealthShareRange;
+ }
+ 
+ void BuildingTypeExt::ExtData::CompleteInitialization()
+@@ -309,6 +320,9 @@
+ 		.Process(this->A87_GroupingHealthMode)
+ 		.Process(this->A87_GroupingHealthInterval)
+ 		.Process(this->A87_GroupingSafeZone)
++		.Process(this->A87_HealthShareEnabled)
++		.Process(this->A87_HealthShareInterval)
++		.Process(this->A87_HealthShareRange)
+ 		;
+ }
+ 

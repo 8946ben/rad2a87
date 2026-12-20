@@ -1,0 +1,53 @@
+--- a/src/Ext/BuildingType/Hooks.cpp
++++ b/src/Ext/BuildingType/Hooks.cpp
+@@ -1,5 +1,8 @@
+ #include "Body.h"
+ 
++#include <Ext/A87/A87Ext.h>
++#include <Helpers/Cast.h>
++#include <TechnoClass.h>
+ #include <TacticalClass.h>
+ #include <Ext/Rules/Body.h>
+ 
+@@ -202,6 +205,15 @@ DEFINE_HOOK(0x5F5416, ObjectClass_ReceiveDamage_CanC4DamageRounding, 0x6)
+ 	GET(ObjectClass*, pThis, ESI);
+ 	GET(int*, pDamage, EDI);
+ 
++	// The engine has applied armor at 0x5F540F. The existing return to 0x5F5456
++	// checks for zero before subtracting HP. The stack frame is 0x14 bytes of
++	// locals and four saved registers, then the return address and four args.
++	if (*pDamage > 0 && *pDamage >= pThis->Health && pThis->WhatAmI() == AbstractType::Infantry)
++	{
++		GET_STACK(ObjectClass*, pAttacker, STACK_OFFSET(0x24, 0x10));
++		A87::LimitPromotionDamage(static_cast<TechnoClass*>(pThis), abstract_cast<TechnoClass*>(pAttacker), *pDamage);
++	}
++
+ 	if (*pDamage == 0 && pThis->WhatAmI() == AbstractType::Building)
+ 	{
+ 		auto const pType = static_cast<BuildingClass*>(pThis)->Type;
+--- a/src/Ext/Techno/Hooks.ReceiveDamage.cpp
++++ b/src/Ext/Techno/Hooks.ReceiveDamage.cpp
+@@ -27,7 +27,7 @@
+ 	// A87 hit-spawn (docs/sync-update 7.4). Counted at the real damage receiver, so
+ 	// forced shots and area hits count exactly like ordinary ones; a type without
+ 	// A87.HitSpawn.Enabled never reaches a counter.
+-	A87::OnTechnoDamaged(pThis, args->Attacker, args->Damage);
++	A87::OnTechnoDamaged(pThis, args->Attacker);
+ 
+ #ifndef IS_RELEASE_VER
+ 	// DevBuild-only: attribute the hit to the A8 statue itself (0.8.35 P1-1).
+@@ -96,7 +96,14 @@
+ 
+ DEFINE_HOOK(0x701DFF, TechnoClass_ReceiveDamage_FlyingStrings, 0x7)
+ {
++#ifndef IS_RELEASE_VER
++	// ObjectClass::ReceiveDamage just returned. Sample even for a zero-HP-loss
++	// shot or if floating damage numbers are disabled.
++	GET_STACK(TechnoClass*, pAttacker, STACK_OFFSET(0xC4, 0x10));
++	A87::SnipeDamageProbe(R->ESI<TechnoClass*>(), pAttacker, *R->EBX<int*>());
++#endif
++
+ 	if (!Phobos::DisplayDamageNumbers)
+ 		return 0;
+ 
+ 	GET(TechnoClass* const, pThis, ESI);

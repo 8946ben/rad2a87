@@ -1,0 +1,38 @@
+diff --git a/src/Ext/Scenario/Body.cpp b/src/Ext/Scenario/Body.cpp
+index c4bdaaa..a70aeb1 100644
+--- a/src/Ext/Scenario/Body.cpp
++++ b/src/Ext/Scenario/Body.cpp
+@@ -161,6 +161,8 @@ void ScenarioExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->BriefingTheme)
+ 		.Process(this->AutoDeathObjects)
+ 		.Process(this->TransportReloaders)
++		.Process(this->A87_NextGroupId)
++		.Process(this->A87_Groups)
+ 		;
+ }
+ 
+diff --git a/src/Ext/Scenario/Body.h b/src/Ext/Scenario/Body.h
+index 3d296a5..5a58c93 100644
+--- a/src/Ext/Scenario/Body.h
++++ b/src/Ext/Scenario/Body.h
+@@ -36,6 +36,11 @@ public:
+ 		std::vector<TechnoExt::ExtData*> AutoDeathObjects;
+ 		std::vector<TechnoExt::ExtData*> TransportReloaders; // Objects that can reload ammo in limbo
+ 
++		// A87 grouping: monotonically increasing id handed to each new formation and
++		// group. Zero is never handed out, so it also means "not grouped".
++		uint32_t A87_NextGroupId;
++		std::vector<A87::GroupRecord> A87_Groups;
++
+ 		ExtData(ScenarioClass* OwnerObject) : Extension<ScenarioClass>(OwnerObject)
+ 			, ShowBriefing { false }
+ 			, BriefingTheme { -1 }
+@@ -43,6 +48,8 @@ public:
+ 			, Variables { }
+ 			, AutoDeathObjects {}
+ 			, TransportReloaders {}
++			, A87_NextGroupId { 1 }
++			, A87_Groups {}
+ 		{ }
+ 
+ 		void SetVariableToByID(bool bIsGlobal, int nIndex, char bState);

@@ -1,0 +1,63 @@
+# A87 0.8.52 (docs/sync-update 7.5 item 32, player): the cartoonist's crate spawner
+# gets a cap. One TechnoTypeExt field (A87.CrateSpawner.MaxLive) plus its INI
+# read, clamp and serialization; the runtime that consumes it lives in ext/a87
+# and adds no hook. Kept out of 0029 so that patch keeps replaying unchanged.
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index f2e11f9..9cce029 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -810,6 +810,7 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 	this->A87_CrateSpawnerInterval.Read(exINI, pSection, "A87.CrateSpawner.Interval");
+ 	this->A87_CrateSpawnerRange.Read(exINI, pSection, "A87.CrateSpawner.Range");
+ 	this->A87_CrateSpawnerKind.Read(exINI, pSection, "A87.CrateSpawner.Kind");
++	this->A87_CrateSpawnerMaxLive.Read(exINI, pSection, "A87.CrateSpawner.MaxLive");
+ 
+ 	if (this->A87_NeutralLureEnabled && this->A87_NeutralLureInterval < 1)
+ 	{
+@@ -860,6 +861,16 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 		this->A87_CrateSpawnerKind = A87::DefaultCrateSpawnerKind;
+ 	}
+ 
++	if (this->A87_CrateSpawnerEnabled && this->A87_CrateSpawnerMaxLive < 1)
++	{
++		// A cap below one would stop the spawner for good, so it converges on the
++		// shipped default the same way the interval and kind clamps do.
++		Debug::Log("[Developer warning] [%s] A87.CrateSpawner.MaxLive=%d is below 1, raised to %d.\n",
++			pSection, this->A87_CrateSpawnerMaxLive.Get(), A87::DefaultCrateSpawnerMaxLive);
++
++		this->A87_CrateSpawnerMaxLive = A87::DefaultCrateSpawnerMaxLive;
++	}
++
+ 	if (this->A87_ResonanceEnabled && this->A87_ResonanceInterval < 1)
+ 	{
+ 		Debug::Log("[Developer warning] [%s] A87.Resonance.Interval=%d is below 1, raised to %d.\n",
+@@ -1169,6 +1180,7 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_CrateSpawnerInterval)
+ 		.Process(this->A87_CrateSpawnerRange)
+ 		.Process(this->A87_CrateSpawnerKind)
++		.Process(this->A87_CrateSpawnerMaxLive)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index 5448669..4de1fd7 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -396,6 +396,9 @@ public:
+ 		Valueable<int> A87_CrateSpawnerInterval;
+ 		Valueable<int> A87_CrateSpawnerRange;
+ 		Valueable<int> A87_CrateSpawnerKind;
++		// 0.8.52 (player): the cap on how many of this building's own crates may sit
++		// uncollected at once; see ext/a87's CrateSpawnerLive.
++		Valueable<int> A87_CrateSpawnerMaxLive;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -688,6 +691,7 @@ public:
+ 			, A87_CrateSpawnerInterval { A87::DefaultCrateSpawnerInterval }
+ 			, A87_CrateSpawnerRange { A87::DefaultCrateSpawnerRange }
+ 			, A87_CrateSpawnerKind { A87::DefaultCrateSpawnerKind }
++			, A87_CrateSpawnerMaxLive { A87::DefaultCrateSpawnerMaxLive }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;

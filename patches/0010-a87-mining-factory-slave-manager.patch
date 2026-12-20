@@ -1,0 +1,31 @@
+diff --git a/src/Ext/Techno/Body.Update.cpp b/src/Ext/Techno/Body.Update.cpp
+index af9500d..5e3f560 100644
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -553,8 +555,13 @@ void TechnoExt::ExtData::UpdateTypeData(TechnoTypeClass* pCurrentType)
+ 		vec.erase(std::remove(vec.begin(), vec.end(), this), vec.end());
+ 	}
+ 
++	// A87 mining factories keep a SlaveManager even at SlavesNumber=0 (docs/28 5.6). They
++	// must never auto-spawn a miner -- their roster only grows by converting infantry --
++	// so SlaveCount is deliberately allowed to differ from SlavesNumber.
++	const bool isA87MiningFactory = pNewTypeExt && pNewTypeExt->A87_MiningFactoryEnabled.Get();
++
+ 	// Powered by ststl-s、Fly-Star
+-	if (pCurrentType->Enslaves && pCurrentType->SlavesNumber > 0)
++	if (pCurrentType->Enslaves && (pCurrentType->SlavesNumber > 0 || isA87MiningFactory))
+ 	{
+ 		// SlaveManager does not exist or they have different slaves.
+ 		if (!pSlaveManager || pSlaveManager->SlaveType != pCurrentType->Enslaves)
+@@ -569,7 +576,10 @@ void TechnoExt::ExtData::UpdateTypeData(TechnoTypeClass* pCurrentType)
+ 
+ 			pSlaveManager = GameCreate<SlaveManagerClass>(pThis, pCurrentType->Enslaves, pCurrentType->SlavesNumber, pCurrentType->SlaveRegenRate, pCurrentType->SlaveReloadRate);
+ 		}
+-		else if (pSlaveManager->SlaveCount != pCurrentType->SlavesNumber)
++		// A87 mining factories are exempt from the normalisation below: their SlaveCount is
++		// meant to grow past SlavesNumber, so re-syncing it here would destroy every
++		// converted miner the moment the factory deploys or undeploys.
++		else if (!isA87MiningFactory && pSlaveManager->SlaveCount != pCurrentType->SlavesNumber)
+ 		{
+ 			// Additions/deletions made when quantities are inconsistent.
+ 			if (pSlaveManager->SlaveCount < pCurrentType->SlavesNumber)

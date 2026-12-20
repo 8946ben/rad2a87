@@ -1,0 +1,4 @@
+[submodule "third_party/Phobos"]
+	path = third_party/Phobos
+	url = https://github.com/Phobos-developers/Phobos.git
+	ignore = dirty

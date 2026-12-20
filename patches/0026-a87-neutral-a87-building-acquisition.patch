@@ -1,0 +1,72 @@
+--- a/src/Ext/Techno/Hooks.TargetEvaluation.cpp
++++ b/src/Ext/Techno/Hooks.TargetEvaluation.cpp
+@@ -86,6 +86,12 @@
+ 		// only subverts A87 objects must not even look at the rest of the roster.
+ 		if (A87::IsMindControlTargetDenied(pThis, pTarget))
+ 			return DisallowedObject;
++
++		// A87 neutral cards must not lock onto A87 buildings they can never hurt
++		// (docs/sync-update section 2.2) - the 0.8.29 damage zero left them parked
++		// there, ignoring real enemies.
++		if (A87::IsNeutralA87ForbiddenBuildingTarget(pThis, pTarget))
++			return DisallowedObject;
+ 	}
+ 
+ 	return AllowedObject;
+@@ -313,13 +319,25 @@
+ 	return A87::IsNeutralImmuneTarget(pThis, abstract_cast<TechnoClass*>(pObj));
+ }
+ 
++// A87 neutral cards vs A87 buildings (docs/sync-update section 2.2), manual-order
++// half. The acquisition hook above only covers auto-targeting; a Hunt order from the
++// red-dot bomb rally has to be refused here too or the card keeps grinding.
++static bool A87_DenyManualNeutralA87BuildingFire(TechnoClass* pThis, ObjectClass* pObj)
++{
++	if (!pThis || !pObj)
++		return false;
++
++	return A87::IsNeutralA87ForbiddenBuildingTarget(pThis, abstract_cast<TechnoClass*>(pObj));
++}
++
+ FireError __fastcall UnitClass__GetFireError_Wrapper(UnitClass* pThis, void* _, ObjectClass* pObj, int nWeaponIndex, bool ignoreRange)
+ {
+ 	AresScheme::Prefix(pThis, pObj, nWeaponIndex, false);
+ 	auto const result = pThis->UnitClass::GetFireError(pObj, nWeaponIndex, ignoreRange);
+ 	AresScheme::Suffix();
+ 
+-	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj)
++		|| A87_DenyManualNeutralA87BuildingFire(pThis, pObj);
+ 
+ 	if (result == FireError::OK && denied)
+ 		return FireError::ILLEGAL;
+@@ -334,7 +352,8 @@
+ 	auto const result = pThis->InfantryClass::GetFireError(pObj, nWeaponIndex, ignoreRange);
+ 	AresScheme::Suffix();
+ 
+-	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj)
++		|| A87_DenyManualNeutralA87BuildingFire(pThis, pObj);
+ 
+ 	if (result == FireError::OK && denied)
+ 		return FireError::ILLEGAL;
+@@ -349,7 +368,8 @@
+ 	auto const result = pThis->UnitClass::MouseOverObject(pObj, ignoreForce);
+ 	AresScheme::Suffix();
+ 
+-	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj)
++		|| A87_DenyManualNeutralA87BuildingFire(pThis, pObj);
+ 
+ 	if (result == Action::Attack && denied)
+ 		return Action::Move;
+@@ -364,7 +384,8 @@
+ 	auto const result = pThis->InfantryClass::MouseOverObject(pObj, ignoreForce);
+ 	AresScheme::Suffix();
+ 
+-	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj);
++	const bool denied = A87_DenyManualFriendlyFire(pThis, pObj) || A87_DenyManualNeutralImmuneFire(pThis, pObj)
++		|| A87_DenyManualNeutralA87BuildingFire(pThis, pObj);
+ 
+ 	if (result == Action::Attack && denied)
+ 		return Action::Move;

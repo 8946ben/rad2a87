@@ -1,0 +1,14 @@
+--- a/src/Ext/Techno/Hooks.ReceiveDamage.cpp
++++ b/src/Ext/Techno/Hooks.ReceiveDamage.cpp
+@@ -29,6 +29,11 @@
+ 	// A87.HitSpawn.Enabled never reaches a counter.
+ 	A87::OnTechnoDamaged(pThis, args->Attacker, args->Damage);
+ 
++#ifndef IS_RELEASE_VER
++	// DevBuild-only: attribute the hit to the A8 statue itself (0.8.35 P1-1).
++	A87::StatueDamageProbe(pThis, args->Attacker, args->Damage);
++#endif
++
+ 	const auto pExt = TechnoExt::ExtMap.Find(pThis);
+ 
+ 	int nDamageLeft = *args->Damage;

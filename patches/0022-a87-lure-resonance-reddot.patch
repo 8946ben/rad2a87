@@ -1,0 +1,92 @@
+diff --git a/src/Ext/Techno/Body.Update.cpp b/src/Ext/Techno/Body.Update.cpp
+index 6a5a589..466f1e3 100644
+--- a/src/Ext/Techno/Body.Update.cpp
++++ b/src/Ext/Techno/Body.Update.cpp
+@@ -26,6 +26,8 @@ void TechnoExt::ExtData::OnEarlyUpdate()
+ 	A87::ValidateMember(this->OwnerObject());
+ 	A87::MiningFactoryTick(this->OwnerObject());
+ 	A87::DeployHealTick(this->OwnerObject());
++	A87::NeutralLureTick(this->OwnerObject());
++	A87::ResonanceTick(this->OwnerObject());
+ #ifndef IS_RELEASE_VER
+ 	A87::Fc06HarnessTick();
+ #endif
+diff --git a/src/Ext/TechnoType/Body.cpp b/src/Ext/TechnoType/Body.cpp
+index 9bcf971..ab63eec 100644
+--- a/src/Ext/TechnoType/Body.cpp
++++ b/src/Ext/TechnoType/Body.cpp
+@@ -793,6 +793,29 @@ void TechnoTypeExt::ExtData::LoadFromINIFile(CCINIClass* const pINI)
+ 		this->A87_HitSpawnThreshold = A87::DefaultHitSpawnThreshold;
+ 	}
+ 
++	this->A87_NeutralLureEnabled.Read(exINI, pSection, "A87.NeutralLure.Enabled");
++	this->A87_NeutralLureInterval.Read(exINI, pSection, "A87.NeutralLure.Interval");
++	this->A87_ResonanceEnabled.Read(exINI, pSection, "A87.Resonance.Enabled");
++	this->A87_ResonanceInterval.Read(exINI, pSection, "A87.Resonance.Interval");
++	this->A87_ResonanceRange.Read(exINI, pSection, "A87.Resonance.Range");
++
++	if (this->A87_NeutralLureEnabled && this->A87_NeutralLureInterval < 1)
++	{
++		// A zero interval would run the whole-map sweep every frame.
++		Debug::Log("[Developer warning] [%s] A87.NeutralLure.Interval=%d is below 1, raised to %d.\n",
++			pSection, this->A87_NeutralLureInterval.Get(), A87::DefaultNeutralLureInterval);
++
++		this->A87_NeutralLureInterval = A87::DefaultNeutralLureInterval;
++	}
++
++	if (this->A87_ResonanceEnabled && this->A87_ResonanceInterval < 1)
++	{
++		Debug::Log("[Developer warning] [%s] A87.Resonance.Interval=%d is below 1, raised to %d.\n",
++			pSection, this->A87_ResonanceInterval.Get(), A87::DefaultResonanceInterval);
++
++		this->A87_ResonanceInterval = A87::DefaultResonanceInterval;
++	}
++
+ 	if (GeneralUtils::IsValidString(pThis->PaletteFile) && !pThis->Palette)
+ 		Debug::Log("[Developer warning] [%s] has Palette=%s set but no palette file was loaded (missing file or wrong filename). Missing palettes cause issues with lighting recalculations.\n", pArtSection, pThis->PaletteFile);
+ }
+@@ -1077,6 +1100,11 @@ void TechnoTypeExt::ExtData::Serialize(T& Stm)
+ 		.Process(this->A87_DeferredCloningEnabled)
+ 		.Process(this->A87_DeferredCloningRank)
+ 		.Process(this->A87_DeferredCloningNeutral)
++		.Process(this->A87_NeutralLureEnabled)
++		.Process(this->A87_NeutralLureInterval)
++		.Process(this->A87_ResonanceEnabled)
++		.Process(this->A87_ResonanceInterval)
++		.Process(this->A87_ResonanceRange)
+ 		;
+ }
+ void TechnoTypeExt::ExtData::LoadFromStream(PhobosStreamReader& Stm)
+diff --git a/src/Ext/TechnoType/Body.h b/src/Ext/TechnoType/Body.h
+index 58b06e5..4467def 100644
+--- a/src/Ext/TechnoType/Body.h
++++ b/src/Ext/TechnoType/Body.h
+@@ -357,6 +357,16 @@ public:
+ 		Valueable<bool> A87_DeferredCloningEnabled;
+ 		Valueable<int> A87_DeferredCloningRank;
+ 		Valueable<bool> A87_DeferredCloningNeutral;
++		// docs/sync-update 7.4: the red-dot signal device pulls every neutral A87
++		// unit on the map onto itself, and the resonance coil flattens the attack
++		// power of the owner's mobile units inside its reach. Both run on a frame
++		// interval, and the coil's range defaults to its own primary weapon when the
++		// rules leave it at zero.
++		Valueable<bool> A87_NeutralLureEnabled;
++		Valueable<int> A87_NeutralLureInterval;
++		Valueable<bool> A87_ResonanceEnabled;
++		Valueable<int> A87_ResonanceInterval;
++		Valueable<int> A87_ResonanceRange;
+ 
+ 
+ 		ExtData(TechnoTypeClass* OwnerObject) : Extension<TechnoTypeClass>(OwnerObject)
+@@ -632,6 +642,11 @@ public:
+ 			, A87_DeferredCloningEnabled { false }
+ 			, A87_DeferredCloningRank { A87::DefaultDeferredCloneRank }
+ 			, A87_DeferredCloningNeutral { true }
++			, A87_NeutralLureEnabled { false }
++			, A87_NeutralLureInterval { A87::DefaultNeutralLureInterval }
++			, A87_ResonanceEnabled { false }
++			, A87_ResonanceInterval { A87::DefaultResonanceInterval }
++			, A87_ResonanceRange { 0 }
+ 		{ }
+ 
+ 		virtual ~ExtData() = default;
